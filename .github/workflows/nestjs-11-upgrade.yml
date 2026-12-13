@@ -1,0 +1,60 @@
+name: Validate NestJS 11 upgrade
+
+on:
+  push:
+    branches:
+      - codex/nestjs-11-upgrade
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out NestJS upgrade branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/nestjs-11-upgrade
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+          cache: npm
+
+      - name: Regenerate lockfile from a clean dependency graph
+        run: |
+          rm -f package-lock.json
+          npm install --package-lock-only
+
+      - name: Commit regenerated lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(deps): refresh lockfile for NestJS 11"
+            git push origin HEAD:codex/nestjs-11-upgrade
+          fi
+
+      - name: Clean install
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Run API regression tests
+        run: npm run test --workspace=apps/api -- --runInBand
+
+      - name: Build API
+        run: npm run build --workspace=apps/api
+
+      - name: Build web application
+        run: npm run build --workspace=apps/web
+
+      - name: Summarize remaining advisories
+        shell: bash
+        run: |
+          npm audit --json > /tmp/audit-report.json || true
+          node -e "const a=require('/tmp/audit-report.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2))"
