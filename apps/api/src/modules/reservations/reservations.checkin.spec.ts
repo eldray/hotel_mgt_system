@@ -22,13 +22,13 @@ function makePrisma(options?: { roomStatus?: string; roomTypeId?: string; reserv
   const tx = {
     reservation: { updateMany: jest.fn().mockResolvedValue({ count: options?.reservationClaimCount ?? 1 }) },
     room: { updateMany: jest.fn().mockResolvedValue({ count: options?.roomClaimCount ?? 1 }) },
-    stay: { create: jest.fn().mockResolvedValue({ id: 'stay-1' }) },
+    stay: {
+      create: jest.fn().mockResolvedValue({ id: 'stay-1' }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'stay-1', folio: { items: [] } }),
+    },
     folio: { create: jest.fn().mockResolvedValue({ id: 'folio-1' }) },
     folioItem: { create: jest.fn().mockResolvedValue({ id: 'item-1' }) },
-    stayResult: {},
-    stayFind: jest.fn().mockResolvedValue({ id: 'stay-1', folio: { items: [] } }),
   };
-  tx.stay.findUniqueOrThrow = tx.stayFind;
   const prisma = {
     reservation: { findUnique: jest.fn().mockResolvedValue(reservation) },
     room: { findUnique: jest.fn().mockResolvedValue(room) },
