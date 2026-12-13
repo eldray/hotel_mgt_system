@@ -148,11 +148,12 @@ export class FoliosService {
   }
 }
 
-export function computeBalance(folio: { items: { type: string; amount: any }[]; payments: { amount: any }[] }): number {
-  const charges = folio.items
+export function computeBalance(folio: { items: { type: string; amount: any; voidedAt?: Date | null }[]; payments: { amount: any }[] }): number {
+  const activeItems = folio.items.filter((i) => !i.voidedAt);
+  const charges = activeItems
     .filter((i) => CHARGE_TYPES.includes(i.type))
     .reduce((sum, i) => sum + Number(i.amount), 0);
-  const credits = folio.items
+  const credits = activeItems
     .filter((i) => CREDIT_TYPES.includes(i.type))
     .reduce((sum, i) => sum + Number(i.amount), 0);
   const paid = folio.payments.reduce((sum, p) => sum + Number(p.amount), 0);
