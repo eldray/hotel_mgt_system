@@ -23,6 +23,9 @@ describe('HTTP layer (real app, fake DB)', () => {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
+    tenant: {
+      findUnique: jest.fn().mockResolvedValue({ id: 'tenant-1', status: 'ACTIVE' }),
+    },
     refreshToken: {
       create: jest.fn().mockResolvedValue({}),
     },
@@ -44,6 +47,18 @@ describe('HTTP layer (real app, fake DB)', () => {
     process.env.JWT_ACCESS_SECRET = 'test-access-secret';
     process.env.JWT_REFRESH_SECRET = 'test-refresh-secret';
     knownPasswordHash = await argon2.hash('correct-password-123');
+    // Authenticated requests re-load the account in TenantStatusGuard.
+    // Give the fake account a real active tenant, just like a normal tenant user.
+    fakePrisma.user.findUnique.mockImplementation(async () => ({
+      id: FAKE_USER_ID,
+      tenantId: 'tenant-1',
+      email: 'test@example.com',
+      passwordHash: knownPasswordHash,
+      isActive: true,
+      isSuperAdmin: false,
+      firstName: 'Test',
+      lastName: 'User',
+    }));
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
