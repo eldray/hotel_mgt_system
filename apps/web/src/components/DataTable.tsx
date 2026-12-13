@@ -52,9 +52,9 @@ export function DataTable<T>({
     <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
       <table className="min-w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50">
+          <tr className="border-b border-slate-200 bg-brand-50">
             {columns.map((col) => (
-              <th key={col.header} className="text-left font-medium text-slate-500 px-4 py-3 whitespace-nowrap">
+              <th key={col.header} className="text-left font-medium text-ink px-4 py-3 whitespace-nowrap">
                 {col.header}
               </th>
             ))}
@@ -86,7 +86,7 @@ const PILL_COLORS: Record<string, string> = {
   neutral: 'bg-slate-100 text-slate-600',
   warning: 'bg-amber-50 text-amber-700',
   negative: 'bg-red-50 text-red-700',
-  info: 'bg-blue-50 text-blue-700',
+  info: 'bg-brand-50 text-brand-dark',
 };
 
 export function StatusPill({ label, tone = 'neutral' }: { label: string; tone?: keyof typeof PILL_COLORS }) {

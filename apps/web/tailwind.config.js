@@ -4,12 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        pine: '#12342f',
-        // Overridden per-property at runtime from Property.brandColors (section 1)
-        brand: {
-          DEFAULT: '#0f766e',
-          dark: '#115e59',
-        },
+        // The whole theme lives here: change a value and every screen follows.
+        night: '#13233f', // navigation
+        brand: { 50: '#edf2fd', DEFAULT: '#2456c8', dark: '#1b429c' }, // actions and links
+        gold: '#e8ab30', // highlights on navy
+        page: '#f4f6fb', // app background
+        ink: '#172033', // text
       },
     },
   },

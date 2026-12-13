@@ -9,11 +9,11 @@ html, body, #root {
 
 body {
   font-family: Figtree, system-ui, sans-serif;
-  background: #f3f6f5;
-  color: #172b27;
+  background: theme(colors.page);
+  color: theme(colors.ink);
 }
 
 :focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid theme(colors.brand.DEFAULT);
   outline-offset: 2px;
 }

@@ -12,7 +12,7 @@ export function AdminLayout() {
     <div className="min-h-screen flex bg-slate-50">
       <aside className="w-56 bg-slate-900 text-slate-300 flex flex-col">
         <div className="px-4 py-4 border-b border-slate-700">
-          <span className="font-semibold text-white">StayMaster</span>
+          <span className="font-semibold text-white">Keystead PMS</span>
           <div className="text-xs text-slate-400">Platform Admin</div>
         </div>
         <nav className="flex-1 px-2 py-3">

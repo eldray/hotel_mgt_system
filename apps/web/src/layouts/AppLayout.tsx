@@ -3,6 +3,7 @@ import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../hooks/useAuth';
 import { NotificationBell } from '../components/NotificationBell';
+import { UserMenu } from '../components/UserMenu';
 
 const NAV_GROUPS: { label: string; items: { to: string; perm?: string; label: string }[] }[] = [
   {
@@ -91,7 +92,7 @@ function Icon({ d }: { d: string }) {
 }
 
 export function AppLayout() {
-  const { user, properties, activeProperty, setActiveProperty, logout, loading } = useAuth();
+  const { user, activeProperty, loading } = useAuth();
   const { role, can, isLoading } = usePermissions();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -108,26 +109,11 @@ export function AppLayout() {
   return (
     <div className="h-full flex">
       {open && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} />}
-      <aside className={`fixed md:static inset-y-0 left-0 z-40 w-64 shrink-0 bg-[#12342f] text-white flex-col ${open ? 'flex' : 'hidden md:flex'}`}>
+      <aside className={`fixed md:static inset-y-0 left-0 z-40 w-64 shrink-0 bg-night text-white flex-col ${open ? 'flex' : 'hidden md:flex'}`}>
         <div className="flex items-center gap-3 px-5 h-16 shrink-0 border-b border-white/10">
-          <span className="grid place-items-center w-9 h-9 rounded-lg bg-[#d9a441] text-[#12342f] font-bold text-lg">S</span>
-          <span className="text-lg font-bold">StayMaster</span>
+          <span className="grid place-items-center w-9 h-9 rounded-lg bg-gold text-night font-bold text-lg">K</span>
+          <span className="text-lg font-bold">Keystead PMS</span>
         </div>
-        {properties.length > 0 && (
-          <div className="px-3 pt-4">
-            <select
-              aria-label="Property"
-              className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2.5 text-sm font-medium [&>option]:text-slate-900"
-              value={activeProperty?.id}
-              onChange={(e) => {
-                const p = properties.find((p) => p.id === e.target.value);
-                if (p) setActiveProperty(p);
-              }}
-            >
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
-        )}
         <nav className="flex-1 overflow-y-auto px-3 py-3">
           {groups.map((group) => {
             const active = group.items.some((i) => i.to === pathname);
@@ -149,7 +135,7 @@ export function AppLayout() {
                     end
                     onClick={() => setOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-3 py-2 mb-0.5 text-sm ${isActive ? 'bg-white/15 font-semibold text-white shadow-[inset_3px_0_0_#d9a441]' : 'text-white/75 hover:bg-white/10 hover:text-white'}`
+                      `flex items-center gap-3 rounded-lg px-3 py-2 mb-0.5 text-sm ${isActive ? 'bg-white/15 font-semibold text-white shadow-[inset_3px_0_0_#e8ab30]' : 'text-white/75 hover:bg-white/10 hover:text-white'}`
                     }
                   >
                     <Icon d={ICONS[item.to]} />
@@ -160,27 +146,22 @@ export function AppLayout() {
             );
           })}
         </nav>
-        <div className="flex items-center gap-3 p-4 border-t border-white/10">
-          <span className="grid place-items-center w-9 h-9 rounded-full bg-white/15 text-sm font-semibold">{user.firstName[0]}{user.lastName[0]}</span>
-          <div className="flex-1 min-w-0 leading-tight">
-            <div className="text-sm font-semibold truncate">{user.firstName} {user.lastName}</div>
-            <div className="text-xs text-white/60 truncate">{role}</div>
-          </div>
-          <button onClick={() => logout()} title="Sign out" aria-label="Sign out" className="p-2 rounded-lg text-white/70 hover:bg-white/10 hover:text-white">
-            <Icon d="M9 4H4v16h5M16 8l4 4-4 4M20 12H9" />
-          </button>
-        </div>
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-16 shrink-0 bg-white border-b border-slate-200 flex items-center gap-3 px-4 md:px-8">
           <button aria-label="Open menu" className="md:hidden p-2 -ml-2" onClick={() => setOpen(true)}>
             <Icon d="M4 6h16M4 12h16M4 18h16" />
           </button>
-          <div className="leading-tight">
-            <div className="font-semibold">{current && 'label' in current ? current.label : 'Guest folio'}</div>
-            <div className="text-xs text-slate-500">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+          <div className="min-w-0 leading-tight">
+            <div className="text-lg font-bold truncate">{activeProperty?.name ?? 'Keystead PMS'}</div>
+            <div className="text-xs text-slate-500 truncate">
+              {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </div>
           </div>
-          <div className="ml-auto"><NotificationBell /></div>
+          <div className="ml-auto flex items-center gap-2">
+            <NotificationBell />
+            <UserMenu role={role} can={can} />
+          </div>
         </header>
         <main className="flex-1 p-4 md:p-8 overflow-y-auto">
           {isLoading ? <p className="text-slate-500">Loading…</p>

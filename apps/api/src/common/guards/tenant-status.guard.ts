@@ -33,7 +33,7 @@ export class TenantStatusGuard implements CanActivate {
     }
 
     if (tenant.status === 'TRIAL' && tenant.trialEndsAt && tenant.trialEndsAt < new Date()) {
-      throw new ForbiddenException('Your free trial has ended. Upgrade your plan to continue using StayMaster.');
+      throw new ForbiddenException('Your free trial has ended. Upgrade your plan to continue using Keystead PMS.');
     }
 
     return true;

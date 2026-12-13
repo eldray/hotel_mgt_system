@@ -7,7 +7,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 interface Room { id: string; roomNumber: string; status: string; guestName: string | null; checkOutDate: string | null }
 
 export function DashboardPage() {
-  const { activeProperty } = useAuth();
+  const { activeProperty, user } = useAuth();
   const { can } = usePermissions();
   const { data: rooms = [], isError } = useQuery({
     queryKey: ['room-map', activeProperty?.id],
@@ -34,7 +34,7 @@ export function DashboardPage() {
 
   return (
     <div className="max-w-5xl">
-      <h1 className="text-2xl font-bold mb-4">{activeProperty?.name ?? 'Dashboard'}</h1>
+      <h1 className="text-2xl font-bold mb-4">Welcome, {user?.firstName}</h1>
       <div className="flex flex-wrap gap-2 mb-6">
         {actions.map(([to, , label]) => (
           <Link key={to} to={to} className="rounded-lg bg-brand hover:bg-brand-dark text-white px-4 py-2 text-sm font-medium">{label}</Link>

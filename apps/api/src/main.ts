@@ -27,7 +27,7 @@ async function bootstrap() {
 
   const port = process.env.API_PORT || 4000;
   await app.listen(port);
-  console.log(`StayMaster API listening on port ${port}`);
+  console.log(`Keystead PMS API listening on port ${port}`);
 }
 
 bootstrap();

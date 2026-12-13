@@ -27,7 +27,9 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
-    if (error.response?.status === 401 && !original._retry) {
+    // A 401 from sign-in or refresh is final. Retrying it reloads the login page forever.
+    const isAuthCall = /\/auth\/(login|refresh)/.test(original?.url ?? '');
+    if (error.response?.status === 401 && !original._retry && !isAuthCall) {
       original._retry = true;
       try {
         refreshInFlight ??= refreshAccessToken();
