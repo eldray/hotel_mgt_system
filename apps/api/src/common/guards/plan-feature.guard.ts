@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PLAN_FEATURE_KEY } from '../decorators/requires-plan-feature.decorator';
 import { PrismaService } from '../../config/prisma.service';
@@ -22,10 +22,12 @@ export class PlanFeatureGuard implements CanActivate {
     if (req.user?.isSuperAdmin) return true; // platform admin isn't subject to a tenant's plan
 
     const propertyId: string | undefined = req.params?.propertyId;
-    if (!propertyId) return true; // nothing to check a plan against
+    if (!propertyId) {
+      throw new ForbiddenException('A property context is required for this plan-gated feature.');
+    }
 
     const property = await this.prisma.property.findUnique({ where: { id: propertyId } });
-    if (!property) return true; // let the controller's own 404 handling take it from here
+    if (!property) throw new NotFoundException('Property not found.');
 
     const tenant = await this.prisma.tenant.findUnique({ where: { id: property.tenantId } });
     if (!tenant || !planHasFeature(tenant.plan, featureKey)) {
