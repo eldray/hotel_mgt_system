@@ -88,6 +88,23 @@ describe('CashierShiftsService.close (sections 28-29 — cash reconciliation)', 
     await expect(service.close('p1', 'shift-1', 300)).resolves.toBeDefined();
   });
 
+  it('locks the shift row before reading payments for reconciliation', async () => {
+    const shift = {
+      id: 'shift-1', propertyId: 'p1', status: 'OPEN', openingBalance: 100,
+      payments: [{ method: 'CASH', amount: 50 }],
+    };
+    const prisma = makeFakePrisma(shift);
+    const service = new CashierShiftsService(prisma);
+
+    await service.close('p1', 'shift-1', 150);
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT id FROM "CashierShift" WHERE id = $1 FOR UPDATE',
+      'shift-1',
+    );
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses to close a shift that is already closed', async () => {
     const shift = { id: 'shift-1', propertyId: 'p1', status: 'CLOSED', openingBalance: 100, payments: [] };
     const prisma = makeFakePrisma(shift);
