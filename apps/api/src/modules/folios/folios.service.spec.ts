@@ -108,6 +108,18 @@ describe('computeBalance (section 15 — folio balance)', () => {
     expect(computeBalance(folio)).toBe(100.3);
   });
 
+  it('excludes voided charges and credits from the balance', () => {
+    const folio = {
+      items: [
+        { type: 'ROOM_CHARGE', amount: 500, voidedAt: null },
+        { type: 'ROOM_CHARGE', amount: 300, voidedAt: new Date() },
+        { type: 'DISCOUNT', amount: 50, voidedAt: new Date() },
+      ],
+      payments: [],
+    };
+    expect(computeBalance(folio)).toBe(500);
+  });
+
   it('ignores unknown/void-like item types that are neither charge nor credit', () => {
     const folio = {
       items: [
