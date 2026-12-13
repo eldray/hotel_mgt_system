@@ -38,11 +38,15 @@ export class FoliosService {
 
   async addItem(propertyId: string, stayId: string, dto: AddFolioItemDto) {
     const stay = await this.getFolioForStay(propertyId, stayId);
-    if (stay.folio!.status === 'CLOSED') {
-      throw new BadRequestException('Cannot add charges to a closed folio.');
-    }
-    return this.prisma.folioItem.create({
-      data: { folioId: stay.folio!.id, ...dto },
+    const folioId = stay.folio!.id;
+
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot add charges to a closed folio.');
+      }
+      return tx.folioItem.create({ data: { folioId, ...dto } });
     });
   }
 
@@ -110,18 +114,23 @@ export class FoliosService {
     if (!activeStay || !activeStay.folio) {
       throw new NotFoundException('No guest is currently checked into this room.');
     }
-    if (activeStay.folio.status === 'CLOSED') {
-      throw new BadRequestException('Cannot charge a closed folio.');
-    }
+    const folioId = activeStay.folio.id;
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot charge a closed folio.');
+      }
 
-    return this.prisma.folioItem.create({
-      data: {
-        folioId: activeStay.folio.id,
-        type: 'SERVICE',
-        description: params.description,
-        amount: params.amount,
-        department: params.department,
-      },
+      return tx.folioItem.create({
+        data: {
+          folioId,
+          type: 'SERVICE',
+          description: params.description,
+          amount: params.amount,
+          department: params.department,
+        },
+      });
     });
   }
 
