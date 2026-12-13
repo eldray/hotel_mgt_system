@@ -1,0 +1,79 @@
+name: Validate compatible dependency updates
+
+on:
+  push:
+    branches:
+      - codex/dependency-audit-remediation
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  remediate:
+    name: Update, validate, and propose dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out remediation branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/dependency-audit-remediation
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install current lockfile
+        run: npm ci
+
+      - name: Apply compatible security updates
+        shell: bash
+        run: |
+          set +e
+          npm audit fix
+          status=$?
+          set -e
+          echo "npm_audit_fix_exit_code=$status" >> "$GITHUB_OUTPUT"
+          echo "npm audit fix may return non-zero when remaining advisories require breaking upgrades; validation continues."
+
+      - name: Verify updated lockfile from a clean install
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Run API tests
+        run: npm run test --workspace=apps/api -- --runInBand
+
+      - name: Build API
+        run: npm run build --workspace=apps/api
+
+      - name: Build web app
+        run: npm run build --workspace=apps/web
+
+      - name: Record remaining audit findings
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node -e "const a=require('./audit-report.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2))"
+
+      - name: Open dependency update pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: codex/dependency-audit-updates
+          base: codex/phase-1-security-hardening
+          title: "Security: apply validated compatible dependency updates"
+          body: |
+            ## Scope
+            - Apply only updates allowed by the existing dependency ranges.
+            - Do not use `npm audit fix --force` or major framework upgrades.
+            - Verify the resulting lockfile with a clean `npm ci`.
+            - Run Prisma generation, all API tests, and API/web production builds.
+
+            Remaining advisories are documented in the workflow run and may require separate major-version work.
+          commit-message: "chore(security): apply validated compatible dependency updates"
+          delete-branch: false
