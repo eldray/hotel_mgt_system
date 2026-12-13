@@ -6,14 +6,23 @@ export class CashierShiftsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async open(propertyId: string, cashierUserId: string, openingBalance: number) {
-    const existingOpen = await this.prisma.cashierShift.findFirst({
-      where: { propertyId, cashierUserId, status: 'OPEN' },
-    });
-    if (existingOpen) {
-      throw new BadRequestException('You already have an open cashier shift. Close it before opening a new one.');
-    }
-    return this.prisma.cashierShift.create({
-      data: { propertyId, cashierUserId, openingBalance },
+    return this.prisma.$transaction(async (tx: any) => {
+      // Prevent two concurrent requests from opening duplicate shifts for
+      // the same cashier at the same property.
+      await tx.$queryRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+        propertyId,
+        cashierUserId,
+      );
+      const existingOpen = await tx.cashierShift.findFirst({
+        where: { propertyId, cashierUserId, status: 'OPEN' },
+      });
+      if (existingOpen) {
+        throw new BadRequestException('You already have an open cashier shift. Close it before opening a new one.');
+      }
+      return tx.cashierShift.create({
+        data: { propertyId, cashierUserId, openingBalance },
+      });
     });
   }
 
