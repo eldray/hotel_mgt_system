@@ -45,25 +45,58 @@ export class ReservationsService {
       }
     }
 
-    const reservation = await this.prisma.reservation.create({
-      data: {
+    const reservation = await this.prisma.$transaction(async (tx: any) => {
+      // Serialize inventory checks for this property/room type. A second
+      // request waits here, then sees the reservation created by the first.
+      await tx.$queryRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
         propertyId,
-        confirmationNumber: generateConfirmationNumber(),
-        guestId: dto.guestId,
+        dto.roomTypeId,
+      );
+
+      const overlapWhere: any = {
+        propertyId,
         roomTypeId: dto.roomTypeId,
-        roomId: dto.roomId,
-        checkInDate: dto.checkInDate,
-        checkOutDate: dto.checkOutDate,
-        adults: dto.adults ?? 1,
-        children: dto.children ?? 0,
-        rate: dto.rate,
-        source: dto.source,
-        specialRequests: dto.specialRequests,
-        corporateAccountId: dto.corporateAccountId,
-        travelAgentId: dto.travelAgentId,
-        groupBookingId: dto.groupBookingId,
-        status: 'CONFIRMED',
-      },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        checkInDate: { lt: dto.checkOutDate },
+        checkOutDate: { gt: dto.checkInDate },
+        ...(dto.roomId ? { roomId: dto.roomId } : {}),
+      };
+      const [totalRooms, overlappingReservations] = await Promise.all([
+        tx.room.count({ where: { propertyId, roomTypeId: dto.roomTypeId } }),
+        tx.reservation.count({ where: overlapWhere }),
+      ]);
+      const hasCapacity = dto.roomId
+        ? overlappingReservations === 0
+        : totalRooms > 0 && overlappingReservations < totalRooms;
+      if (!hasCapacity) {
+        throw new ConflictException(
+          dto.roomId
+            ? 'This room is no longer available for the selected dates.'
+            : 'No rooms of this type are available for the selected dates.',
+        );
+      }
+
+      return tx.reservation.create({
+        data: {
+          propertyId,
+          confirmationNumber: generateConfirmationNumber(),
+          guestId: dto.guestId,
+          roomTypeId: dto.roomTypeId,
+          roomId: dto.roomId,
+          checkInDate: dto.checkInDate,
+          checkOutDate: dto.checkOutDate,
+          adults: dto.adults ?? 1,
+          children: dto.children ?? 0,
+          rate: dto.rate,
+          source: dto.source,
+          specialRequests: dto.specialRequests,
+          corporateAccountId: dto.corporateAccountId,
+          travelAgentId: dto.travelAgentId,
+          groupBookingId: dto.groupBookingId,
+          status: 'CONFIRMED',
+        },
+      });
     });
 
     // Real integration, not a disconnected notifications module: every
