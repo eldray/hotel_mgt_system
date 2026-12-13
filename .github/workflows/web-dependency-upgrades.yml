@@ -1,0 +1,67 @@
+name: Validate web dependency upgrades
+
+on:
+  push:
+    branches:
+      - codex/web-dependency-upgrades
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out upgrade branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/web-dependency-upgrades
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Refresh lockfile for approved web upgrades
+        run: npm install --package-lock-only
+
+      - name: Clean install
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Run API regression tests
+        run: npm run test --workspace=apps/api -- --runInBand
+
+      - name: Build API
+        run: npm run build --workspace=apps/api
+
+      - name: Build web application
+        run: npm run build --workspace=apps/web
+
+      - name: Summarize remaining security advisories
+        shell: bash
+        run: |
+          npm audit --json > /tmp/audit-report.json || true
+          node -e "const a=require('/tmp/audit-report.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2))"
+
+      - name: Propose validated web dependency upgrades
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: codex/web-dependency-upgrades-validated
+          base: codex/phase-1-security-hardening
+          title: "Security: upgrade Vite and React Router"
+          body: |
+            ## Scope
+            - Upgrade Vite and the React plugin to patched Vite 8-compatible releases.
+            - Upgrade React Router to the latest v7 release, retaining the v6-compatible react-router-dom entry point.
+            - Regenerate the npm lockfile.
+            - Validate with a clean install, API tests, API build, and web production build.
+
+            No framework-wide NestJS upgrade is included.
+          commit-message: "chore(security): upgrade Vite and React Router"
+          delete-branch: false
