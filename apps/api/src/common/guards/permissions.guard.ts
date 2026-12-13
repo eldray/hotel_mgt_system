@@ -11,11 +11,14 @@ export class PermissionsGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const requiredPermission = this.reflector.getAllAndOverride<string>(PERMISSION_KEY, [
+    const requiredPermission = this.reflector.getAllAndOverride<string | string[]>(PERMISSION_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (!requiredPermission) return true; // route doesn't declare a permission requirement
+    const requiredPermissions = Array.isArray(requiredPermission)
+      ? requiredPermission
+      : [requiredPermission];
 
     const req = context.switchToHttp().getRequest();
 
@@ -38,16 +41,17 @@ export class PermissionsGuard implements CanActivate {
       include: { role: { include: { permissions: { include: { permission: true } } } } },
     });
 
-    const hasPermission = userProperty?.role.permissions.some(
-      (rp: { permission: { code: string } }) => rp.permission.code === requiredPermission,
-    );
+    const grantedPermission = userProperty?.role.permissions.find(
+      (rp: { permission: { code: string } }) => requiredPermissions.includes(rp.permission.code),
+    )?.permission.code;
 
-    if (!hasPermission) {
+    if (!grantedPermission) {
       throw new ForbiddenException(
-        `You don't have permission to perform this action (${requiredPermission}).`,
+        `You don't have permission to perform this action (${requiredPermissions.join(' or ')}).`,
       );
     }
 
+    req.grantedPermission = grantedPermission;
     return true;
   }
 }
