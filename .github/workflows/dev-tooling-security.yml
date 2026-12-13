@@ -8,32 +8,38 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dev-tooling-security-upgrade
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: codex/dev-tooling-security-upgrade
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.3
           cache: npm
 
-      - name: Update lockfile for tooling upgrades
+      - name: Apply compatible security updates
+        run: |
+          npm audit fix || echo "Some advisories require reviewed dependency upgrades; continuing with validation."
+
+      - name: Refresh lockfile
         run: npm install --package-lock-only
 
-      - name: Commit lockfile
+      - name: Commit lockfile updates
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package-lock.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(deps): refresh lockfile for tooling security updates"
-            git fetch origin codex/dev-tooling-security-upgrade
-            git rebase origin/codex/dev-tooling-security-upgrade
-            git push origin HEAD:codex/dev-tooling-security-upgrade
+            git commit -m "chore(deps): apply compatible tooling security updates"
+            git push origin HEAD:${GITHUB_REF_NAME}
           fi
 
       - name: Clean install
