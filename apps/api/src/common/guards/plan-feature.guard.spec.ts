@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PlanFeatureGuard } from './plan-feature.guard';
 
 function makeContext(user: any, propertyId: string | undefined, prisma: any, featureKey: string | undefined) {
@@ -24,6 +24,19 @@ describe('PlanFeatureGuard (section 54)', () => {
     const prisma = { property: { findUnique: jest.fn() } };
     const { guard, context } = makeContext({ sub: 'u1', isSuperAdmin: true }, 'p1', prisma, 'pos');
     await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+
+  it('fails closed when a plan-gated route has no property id', async () => {
+    const prisma = { property: { findUnique: jest.fn() } };
+    const { guard, context } = makeContext({ sub: 'u1' }, undefined, prisma, 'pos');
+    await expect(guard.canActivate(context)).rejects.toThrow(ForbiddenException);
+    expect(prisma.property.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('returns not found when the property does not exist', async () => {
+    const prisma = { property: { findUnique: jest.fn().mockResolvedValue(null) } };
+    const { guard, context } = makeContext({ sub: 'u1' }, 'missing', prisma, 'pos');
+    await expect(guard.canActivate(context)).rejects.toThrow(NotFoundException);
   });
 
   it('blocks a STARTER-plan property from a Professional-only feature (pos)', async () => {
