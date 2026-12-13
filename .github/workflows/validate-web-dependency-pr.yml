@@ -1,0 +1,24 @@
+name: Validate web dependency PR branch
+
+on:
+  push:
+    branches:
+      - codex/web-dependency-upgrades-validated
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate --workspace=apps/api
+      - run: npm run test --workspace=apps/api -- --runInBand
+      - run: npm run build --workspace=apps/api
+      - run: npm run build --workspace=apps/web
