@@ -45,7 +45,7 @@ jobs:
               console.log('\n' + label + ':', JSON.stringify(audit.metadata?.vulnerabilities ?? {}));
               for (const v of Object.values(audit.vulnerabilities ?? {})) {
                 const titles = (v.via ?? []).filter(x => typeof x === 'object').map(x => x.title).join('; ');
-                console.log([v.severity, v.isDirect ? 'direct' : 'transitive', v.name, v.range, v.fixAvailable ? 'fix available' : 'no automatic fix', titles].join('\t'));
+                console.log([v.severity, v.isDirect ? 'direct' : 'transitive', v.name, v.range, v.fixAvailable ? JSON.stringify(v.fixAvailable) : 'no automatic fix', titles].join('\t'));
               }
             }
           "
