@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { PrismaService } from '../../config/prisma.service';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -66,9 +66,14 @@ export class RoomsController {
 
   @Put(':id/status')
   @RequirePermission('housekeeping.edit')
-  async updateStatus(@Param('id') id: string, @Body() dto: UpdateRoomStatusDto) {
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id } });
+  async updateStatus(
+    @Param('propertyId') propertyId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateRoomStatusDto,
+  ) {
+    const room = await this.prisma.room.findFirst({ where: { id, propertyId } });
+    if (!room) throw new NotFoundException('Room not found.');
     assertValidManualTransition(room.status, dto.status);
-    return this.prisma.room.update({ where: { id }, data: { status: dto.status } });
+    return this.prisma.room.update({ where: { id: room.id }, data: { status: dto.status } });
   }
 }
