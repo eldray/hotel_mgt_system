@@ -41,9 +41,11 @@ export class PermissionsGuard implements CanActivate {
       include: { role: { include: { permissions: { include: { permission: true } } } } },
     });
 
-    const grantedPermission = userProperty?.role.permissions.find(
-      (rp: { permission: { code: string } }) => requiredPermissions.includes(rp.permission.code),
-    )?.permission.code;
+    const grantedPermission = requiredPermissions.find((code) =>
+      userProperty?.role.permissions.some(
+        (rp: { permission: { code: string } }) => rp.permission.code === code,
+      ),
+    );
 
     if (!grantedPermission) {
       throw new ForbiddenException(
