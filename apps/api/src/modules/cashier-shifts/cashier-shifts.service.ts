@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../config/prisma.service';
 
 @Injectable()
@@ -22,7 +22,14 @@ export class CashierShiftsService {
   // payments are reported separately (they don't sit in the cash drawer),
   // but are still returned here so the closing screen can show the full
   // breakdown, not just cash.
-  async close(propertyId: string, shiftId: string, closingActual: number, varianceReason?: string) {
+  async close(
+    propertyId: string,
+    shiftId: string,
+    closingActual: number,
+    varianceReason?: string,
+    cashierUserId?: string,
+    canManageOthers = false,
+  ) {
     return this.prisma.$transaction(async (tx: any) => {
       // Serialize closing against payments being posted to this shift.
       // recordPayment takes the same row lock before accepting a payment.
@@ -36,6 +43,9 @@ export class CashierShiftsService {
       }
       if (shift.status === 'CLOSED') {
         throw new BadRequestException('This cashier shift is already closed.');
+      }
+      if (cashierUserId && shift.cashierUserId !== cashierUserId && !canManageOthers) {
+        throw new ForbiddenException('You can only close your own cashier shift.');
       }
 
       const cashTotal = shift.payments
