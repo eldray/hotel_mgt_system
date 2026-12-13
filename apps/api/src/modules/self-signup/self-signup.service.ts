@@ -28,7 +28,9 @@ export class SelfSignupService {
         data: {
           name: dto.hotelName,
           status: 'TRIAL',
-          plan: dto.plan ?? 'STARTER',
+          // Public self-registration must never grant paid tiers.
+          // Upgrades belong to trusted billing/admin workflows only.
+          plan: 'STARTER',
           trialEndsAt,
         },
       });
