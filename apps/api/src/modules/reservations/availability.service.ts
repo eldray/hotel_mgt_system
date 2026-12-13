@@ -64,10 +64,9 @@ export class AvailabilityService {
   }
 }
 
-// LIMITATION (documented, not silently ignored): this check-then-create
-// pattern closes the obvious double-booking window but isn't fully
-// race-proof under high concurrency without a DB-level guarantee.
-// A production hardening pass should add a Postgres EXCLUDE constraint
-// using a daterange + btree_gist on (roomId, [checkInDate, checkOutDate))
-// so the database itself rejects overlapping rows even under concurrent
-// transactions, rather than relying solely on this application-level check.
+// Availability reads are advisory only: the final reservation create path
+// rechecks inventory under a transaction-scoped PostgreSQL advisory lock.
+// This service is also used by the availability endpoint, so callers must
+// not treat a positive read as a reservation or inventory lock. A database
+// EXCLUDE constraint / allocation ledger remains the strongest protection
+// for room-assigned reservations and writes that bypass ReservationsService.
