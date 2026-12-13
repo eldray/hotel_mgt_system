@@ -57,8 +57,8 @@ jobs:
       - name: Record remaining audit findings
         shell: bash
         run: |
-          npm audit --json > audit-report.json || true
-          node -e "const a=require('./audit-report.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2))"
+          npm audit --json > /tmp/audit-report.json || true
+          node -e "const a=require('/tmp/audit-report.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2))"
 
       - name: Open dependency update pull request
         uses: peter-evans/create-pull-request@v7
