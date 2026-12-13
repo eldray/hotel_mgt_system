@@ -7,5 +7,5 @@ export const PERMISSION_KEY = 'requiredPermission';
  * Checked by PermissionsGuard against the caller's role for the
  * property referenced in the request (req.propertyId).
  */
-export const RequirePermission = (permissionCode: string) =>
+export const RequirePermission = (permissionCode: string | string[]) =>
   SetMetadata(PERMISSION_KEY, permissionCode);
