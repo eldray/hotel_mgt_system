@@ -48,29 +48,42 @@ export class FoliosService {
 
   async recordPayment(propertyId: string, stayId: string, dto: RecordPaymentDto) {
     const stay = await this.getFolioForStay(propertyId, stayId);
-    if (stay.folio!.status === 'CLOSED') {
-      throw new BadRequestException('Cannot record a payment against a closed folio.');
-    }
+    const folioId = stay.folio!.id;
 
-    if (dto.cashierShiftId) {
-      const shift = await this.prisma.cashierShift.findUnique({ where: { id: dto.cashierShiftId } });
-      if (!shift || shift.propertyId !== propertyId) {
-        throw new NotFoundException('Cashier shift not found.');
+    return this.prisma.$transaction(async (tx: any) => {
+      // Lock the folio so a concurrent checkout cannot close it while a
+      // payment is being recorded. Lock the shift as well so a payment
+      // cannot slip into a shift after its closing reconciliation snapshot.
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot record a payment against a closed folio.');
       }
-      if (shift.status !== 'OPEN') {
-        throw new BadRequestException('Cannot record a payment against a closed cashier shift.');
-      }
-    }
 
-    return this.prisma.payment.create({
-      data: {
-        folioId: stay.folio!.id,
-        amount: dto.amount,
-        method: dto.method,
-        reference: dto.reference,
-        cashierShiftId: dto.cashierShiftId,
-        receiptNumber: generateReceiptNumber(),
-      },
+      if (dto.cashierShiftId) {
+        await tx.$queryRawUnsafe(
+          'SELECT id FROM "CashierShift" WHERE id = $1 FOR UPDATE',
+          dto.cashierShiftId,
+        );
+        const shift = await tx.cashierShift.findUnique({ where: { id: dto.cashierShiftId } });
+        if (!shift || shift.propertyId !== propertyId) {
+          throw new NotFoundException('Cashier shift not found.');
+        }
+        if (shift.status !== 'OPEN') {
+          throw new BadRequestException('Cannot record a payment against a closed cashier shift.');
+        }
+      }
+
+      return tx.payment.create({
+        data: {
+          folioId,
+          amount: dto.amount,
+          method: dto.method,
+          reference: dto.reference,
+          cashierShiftId: dto.cashierShiftId,
+          receiptNumber: generateReceiptNumber(),
+        },
+      });
     });
   }
 
