@@ -18,13 +18,20 @@ export class TenantStatusGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest();
-    if (!req.user || req.user.isSuperAdmin) return true; // Super Admin is platform-level, not tenant-scoped
+    if (req.user?.isSuperAdmin) return true; // Super Admin is platform-level, not tenant-scoped
+    if (!req.user?.sub) {
+      throw new ForbiddenException('Authenticated user context is missing.');
+    }
 
     const user = await this.prisma.user.findUnique({ where: { id: req.user.sub } });
-    if (!user?.tenantId) return true; // shouldn't happen for a non-Super-Admin, but don't block on a data gap
+    if (!user?.tenantId) {
+      throw new ForbiddenException('This account is not associated with an active hotel tenant.');
+    }
 
     const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId } });
-    if (!tenant) return true;
+    if (!tenant) {
+      throw new ForbiddenException('The hotel tenant for this account could not be found.');
+    }
 
     if (tenant.status === 'SUSPENDED') {
       throw new ForbiddenException(
