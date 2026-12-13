@@ -3,7 +3,7 @@ name: Validate development tooling security upgrades
 on:
   push:
     branches:
-      - codex/dev-tooling-security-upgrade
+      - codex/dev-tooling-validated
 
 permissions:
   contents: write
