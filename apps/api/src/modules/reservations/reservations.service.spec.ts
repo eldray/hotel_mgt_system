@@ -73,6 +73,27 @@ describe('ReservationsService.create — real notification integration (section 
     expect(fakeNotifications.notify).not.toHaveBeenCalled();
   });
 
+  it('counts unassigned bookings against total inventory when a specific room is requested', async () => {
+    const fakeAvailability = { isSpecificRoomAvailable: jest.fn().mockResolvedValue(true) };
+    const fakeNotifications = { notify: jest.fn() };
+    const fakePrisma = makeFakePrisma(0, 1);
+    fakePrisma._tx.reservation.count
+      .mockResolvedValueOnce(1) // one overlapping unassigned booking consumes the only room
+      .mockResolvedValueOnce(0); // no booking is assigned to the requested room
+    const service = new ReservationsService(fakePrisma, fakeAvailability as any, fakeNotifications as any);
+
+    await expect(service.create('p1', {
+      guestId: 'guest-1',
+      roomTypeId: 'rt-1',
+      roomId: 'room-1',
+      checkInDate: new Date('2026-10-01'),
+      checkOutDate: new Date('2026-10-03'),
+      rate: 300,
+    } as any)).rejects.toThrow(/no longer available/i);
+
+    expect(fakePrisma._tx.reservation.create).not.toHaveBeenCalled();
+  });
+
   it('rejects a specifically assigned room outside the property or room type', async () => {
     const fakeAvailability = { isSpecificRoomAvailable: jest.fn().mockResolvedValue(true) };
     const fakeNotifications = { notify: jest.fn() };
