@@ -21,6 +21,7 @@ function makePrisma(options?: { folioStatus?: string; shiftStatus?: string; shif
       }),
     },
     payment: { create: jest.fn().mockResolvedValue({ id: 'payment-1' }) },
+    folioItem: { create: jest.fn().mockResolvedValue({ id: 'item-1' }) },
   };
   const prisma = {
     stay: { findUnique: jest.fn().mockResolvedValue(stay) },
@@ -32,6 +33,32 @@ function makePrisma(options?: { folioStatus?: string; shiftStatus?: string; shif
 
 describe('FoliosService.recordPayment concurrency safeguards', () => {
   const dto = { amount: 125, method: 'CASH', cashierShiftId: 'shift-1' } as any;
+
+  it('locks and rechecks the folio before adding a charge', async () => {
+    const prisma = makePrisma();
+    const service = new FoliosService(prisma, {} as any);
+    const dto = { type: 'SERVICE', description: 'Laundry', amount: 45 } as any;
+
+    await service.addItem('property-1', 'stay-1', dto);
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE',
+      'folio-1',
+    );
+    expect(prisma._tx.folioItem.create).toHaveBeenCalledWith({
+      data: { folioId: 'folio-1', ...dto },
+    });
+  });
+
+  it('rejects adding a charge after the folio has closed', async () => {
+    const prisma = makePrisma({ folioStatus: 'CLOSED' });
+    const service = new FoliosService(prisma, {} as any);
+
+    await expect(service.addItem('property-1', 'stay-1', {
+      type: 'SERVICE', description: 'Laundry', amount: 45,
+    } as any)).rejects.toThrow(/closed folio/i);
+    expect(prisma._tx.folioItem.create).not.toHaveBeenCalled();
+  });
 
   it('locks the folio and cashier shift before recording the payment', async () => {
     const prisma = makePrisma();
