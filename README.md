@@ -96,11 +96,14 @@ current guest, styled as status cards (not color-only, per section 8).
 ### Business rules implemented (section 73/74)
 
 - Check-out must be after check-in (`400` if not).
-- Double-booking prevention: `AvailabilityService` counts overlapping
-  reservations against total rooms of that type (or against one specific
-  room, when pre-assigned) before allowing a new reservation.
-- A room in `OUT_OF_ORDER`, `OUT_OF_SERVICE`, `MAINTENANCE`, or already
-  `OCCUPIED` cannot be checked into.
+- Double-booking prevention: `AvailabilityService` provides the initial
+  availability check; reservation creation then takes a transaction-scoped
+  PostgreSQL advisory lock per property/room type and rechecks total inventory
+  and assigned-room conflicts before inserting. Unassigned bookings also
+  consume room-type capacity.
+- Check-in requires a room in `AVAILABLE` status and matching the
+  reservation's room type. Conditional updates prevent two concurrent
+  check-ins from claiming the same reservation or room.
 - Room status has an enforced transition table for staff-driven changes —
   `OCCUPIED`/`RESERVED` can only be set by the system (check-in flow), never
   via the manual status-update endpoint.
@@ -109,12 +112,14 @@ current guest, styled as status cards (not color-only, per section 8).
 
 ### Known limitation (documented, not hidden)
 
-The availability check is "check, then create" at the application layer —
-it closes the obvious double-booking window but isn't fully race-proof
-under concurrent requests without a database-level guarantee. A production
-hardening pass should add a Postgres `EXCLUDE` constraint (daterange +
-`btree_gist`) on room/date-range overlap so the database itself rejects
-conflicts even under concurrency. See the comment in `availability.service.ts`.
+Reservation creation now serializes inventory checks with a
+transaction-scoped PostgreSQL advisory lock and repeats the capacity check
+inside the transaction. This protects writes that go through
+`ReservationsService.create()`; it is not a database exclusion constraint,
+so any other writer that bypasses this service/lock could still create an
+overlap. A future database-level guarantee should add a Postgres
+`EXCLUDE` constraint (daterange + `btree_gist`) for room-assigned
+reservations and/or a dedicated inventory allocation ledger.
 
 ### Verification performed
 
@@ -144,10 +149,10 @@ New backend modules:
   deletes the row).
 - `cashier-shifts` — open/close with real reconciliation: expected cash =
   opening balance + CASH-method payments taken during the shift; a
-  nonzero variance requires a reason to close (section 28-29). Known,
-  documented simplification: closing only checks the caller holds
-  `cashier_shift.create`, not stricter "own shift vs. supervisor"
-  ownership — see the comment in `cashier-shifts.controller.ts`.
+  nonzero variance requires a reason to close (section 28-29). Shift
+  opening is serialized to prevent duplicate open shifts for one cashier;
+  closing is limited to the owning cashier or a user with
+  `cashier_shift.manage`, and is serialized against incoming payments.
 - `expenses` — create + approve/reject workflow (section 30).
 - `reports` — revenue-by-day, payment-method breakdown, and expense
   summary (section 46), driven off real Invoice/Payment/Expense rows
