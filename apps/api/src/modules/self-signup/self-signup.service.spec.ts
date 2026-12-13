@@ -44,6 +44,18 @@ describe('SelfSignupService.register (section 55)', () => {
     expect(result.tenant.id).toBe('tenant-1');
   });
 
+  it('ignores a client-supplied ENTERPRISE plan and always starts on STARTER', async () => {
+    const prisma = makeFakePrisma();
+    const fakeAuth = { issueTokens: jest.fn().mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' }) };
+    const service = new SelfSignupService(prisma, fakeAuth as any);
+
+    await service.register({ ...dto, plan: 'ENTERPRISE' } as any);
+
+    expect(prisma._tx.tenant.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ plan: 'STARTER' }) }),
+    );
+  });
+
   it('links the Property to the newly created Tenant, and uppercases the property code', async () => {
     const prisma = makeFakePrisma();
     const fakeAuth = { issueTokens: jest.fn().mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' }) };
