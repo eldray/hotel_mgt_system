@@ -54,6 +54,15 @@ export class ReservationsService {
         dto.roomTypeId,
       );
 
+      if (dto.roomId) {
+        const assignedRoom = await tx.room.findFirst({
+          where: { id: dto.roomId, propertyId, roomTypeId: dto.roomTypeId },
+        });
+        if (!assignedRoom) {
+          throw new NotFoundException('The selected room does not belong to this property and room type.');
+        }
+      }
+
       const overlapWhere: any = {
         propertyId,
         roomTypeId: dto.roomTypeId,
