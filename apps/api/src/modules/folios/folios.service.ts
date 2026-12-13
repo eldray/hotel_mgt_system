@@ -136,23 +136,35 @@ export class FoliosService {
     if (stay.actualDeparture) {
       throw new BadRequestException('This stay has already been checked out.');
     }
-    const folio = stay.folio!;
-    const balance = computeBalance(folio);
-    const amountPaid = folio.payments.reduce((sum: number, p: { amount: any }) => sum + Number(p.amount), 0);
+    const folioId = stay.folio!.id;
 
     return this.prisma.$transaction(async (tx: any) => {
-      // `tx: any` is only needed because `prisma generate` didn't run in
-      // this sandbox (see README) — remove the annotation once it has,
-      // and Prisma's own overload will infer the transaction client type.
-      await tx.folio.update({ where: { id: folio.id }, data: { status: 'CLOSED' } });
+      // Serialize checkout with payment posting. Payments take this same
+      // folio lock and re-read folio status before they are accepted.
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({
+        where: { id: folioId },
+        include: { items: true, payments: true },
+      });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('This folio has already been closed.');
+      }
+
+      const balance = computeBalance(currentFolio);
+      const amountPaid = currentFolio.payments.reduce(
+        (sum: number, p: { amount: any }) => sum + Number(p.amount),
+        0,
+      );
+
+      await tx.folio.update({ where: { id: folioId }, data: { status: 'CLOSED' } });
       await tx.stay.update({ where: { id: stayId }, data: { actualDeparture: new Date() } });
       await tx.room.update({ where: { id: stay.roomId }, data: { status: 'DIRTY' } });
       await tx.reservation.update({ where: { id: stay.reservationId }, data: { status: 'CHECKED_OUT' } });
 
       const invoice = await this.invoicing.createInvoiceFromFolio(tx, {
         propertyId,
-        folioId: folio.id,
-        items: folio.items,
+        folioId,
+        items: currentFolio.items,
         amountPaid,
       });
 
