@@ -20,20 +20,20 @@ export class CashierShiftsController {
     return this.shifts.open(propertyId, req.user.sub, dto.openingBalance);
   }
 
-  // NOTE (documented simplification): closing a shift only checks that the
-  // caller holds `cashier_shift.create` for this property — it does not
-  // currently restrict closing to the shift's own owner vs. a supervisor.
-  // A stricter version would require an "OR" of (own shift) vs.
-  // (cashier_shift.manage), which the current single-permission
-  // PermissionsGuard doesn't express; worth revisiting before this goes
-  // into a deployment with multiple cashiers sharing a shift float.
+  // Cashiers may close their own shift; supervisors with cashier_shift.manage
+  // may close another cashier's shift when operationally necessary.
   @Post(':id/close')
-  @RequirePermission('cashier_shift.create')
+  @RequirePermission(['cashier_shift.manage', 'cashier_shift.create'])
   async close(
     @Param('propertyId') propertyId: string,
     @Param('id') id: string,
     @Body() dto: CloseShiftDto,
+    @Req() req: any,
   ) {
-    return this.shifts.close(propertyId, id, dto.closingActual, dto.varianceReason);
+    const canManageOthers =
+      req.user?.isSuperAdmin || req.grantedPermission === 'cashier_shift.manage';
+    return this.shifts.close(
+      propertyId, id, dto.closingActual, dto.varianceReason, req.user.sub, canManageOthers,
+    );
   }
 }

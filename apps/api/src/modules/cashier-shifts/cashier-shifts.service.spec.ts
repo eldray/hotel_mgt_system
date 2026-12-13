@@ -1,15 +1,54 @@
 import { CashierShiftsService } from './cashier-shifts.service';
 
 function makeFakePrisma(shift: any) {
-  return {
+  const tx = {
+    $queryRawUnsafe: jest.fn().mockResolvedValue([]),
     cashierShift: {
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(shift),
       create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'new-shift', status: 'OPEN', ...data })),
       update: jest.fn().mockImplementation(({ data }: any) => ({ ...shift, ...data })),
     },
+  };
+  return {
+    cashierShift: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(shift),
+      create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'new-shift', status: 'OPEN', ...data })),
+    },
+    $transaction: jest.fn((work: any) => work(tx)),
+    _tx: tx,
   } as any;
 }
+
+describe('CashierShiftsService.open concurrency safeguards', () => {
+  it('takes a cashier/property advisory lock before checking for an existing open shift', async () => {
+    const prisma = makeFakePrisma(null);
+    const service = new CashierShiftsService(prisma);
+
+    await service.open('property-1', 'cashier-1', 100);
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+      'property-1',
+      'cashier-1',
+    );
+    expect(prisma._tx.cashierShift.findFirst).toHaveBeenCalledWith({
+      where: { propertyId: 'property-1', cashierUserId: 'cashier-1', status: 'OPEN' },
+    });
+    expect(prisma._tx.cashierShift.create).toHaveBeenCalled();
+  });
+
+  it('does not create a second open shift for the same cashier and property', async () => {
+    const prisma = makeFakePrisma(null);
+    prisma._tx.cashierShift.findFirst.mockResolvedValue({ id: 'existing-shift' });
+    const service = new CashierShiftsService(prisma);
+
+    await expect(service.open('property-1', 'cashier-1', 100))
+      .rejects.toThrow(/already have an open cashier shift/i);
+    expect(prisma._tx.cashierShift.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('CashierShiftsService.close (sections 28-29 — cash reconciliation)', () => {
   it('computes expected cash as opening balance + CASH payments only (not card/momo)', async () => {
@@ -78,6 +117,51 @@ describe('CashierShiftsService.close (sections 28-29 — cash reconciliation)', 
     const prisma = makeFakePrisma(shift);
     const service = new CashierShiftsService(prisma);
     await expect(service.close('p1', 'shift-1', 300)).resolves.toBeDefined();
+  });
+
+  it('locks the shift row before reading payments for reconciliation', async () => {
+    const shift = {
+      id: 'shift-1', propertyId: 'p1', status: 'OPEN', openingBalance: 100,
+      payments: [{ method: 'CASH', amount: 50 }],
+    };
+    const prisma = makeFakePrisma(shift);
+    const service = new CashierShiftsService(prisma);
+
+    await service.close('p1', 'shift-1', 150);
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT id FROM "CashierShift" WHERE id = $1 FOR UPDATE',
+      'shift-1',
+    );
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents a cashier from closing another cashier\'s shift', async () => {
+    const shift = {
+      id: 'shift-1', propertyId: 'p1', cashierUserId: 'cashier-owner',
+      status: 'OPEN', openingBalance: 100, payments: [],
+    };
+    const prisma = makeFakePrisma(shift);
+    const service = new CashierShiftsService(prisma);
+
+    await expect(
+      service.close('p1', 'shift-1', 100, undefined, 'different-cashier', false),
+    ).rejects.toThrow(/only close your own/i);
+    expect(prisma._tx.cashierShift.update).not.toHaveBeenCalled();
+  });
+
+  it('allows a manager override to close another cashier\'s shift', async () => {
+    const shift = {
+      id: 'shift-1', propertyId: 'p1', cashierUserId: 'cashier-owner',
+      status: 'OPEN', openingBalance: 100, payments: [],
+    };
+    const prisma = makeFakePrisma(shift);
+    const service = new CashierShiftsService(prisma);
+
+    await expect(
+      service.close('p1', 'shift-1', 100, undefined, 'manager-1', true),
+    ).resolves.toBeDefined();
+    expect(prisma._tx.cashierShift.update).toHaveBeenCalled();
   });
 
   it('refuses to close a shift that is already closed', async () => {

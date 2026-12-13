@@ -2,10 +2,16 @@ import { computeBalance, FoliosService } from './folios.service';
 
 describe('FoliosService.chargeActiveStayByRoom (section 22 — charge to room)', () => {
   function makeFakePrisma(room: any, activeStay: any) {
+    const tx = {
+      $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+      folio: { findUnique: jest.fn().mockResolvedValue(activeStay?.folio ?? null) },
+      folioItem: { create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve(data)) },
+    };
     return {
       room: { findUnique: jest.fn().mockResolvedValue(room) },
       stay: { findFirst: jest.fn().mockResolvedValue(activeStay) },
-      folioItem: { create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve(data)) },
+      $transaction: jest.fn((work: any) => work(tx)),
+      _tx: tx,
     } as any;
   }
 
@@ -42,6 +48,24 @@ describe('FoliosService.chargeActiveStayByRoom (section 22 — charge to room)',
     await expect(
       service.chargeActiveStayByRoom('p1', 'room-1', { description: 'x', amount: 10 }),
     ).rejects.toThrow(/closed folio/i);
+  });
+
+  it('locks the folio and rechecks that it remains open before adding a room charge', async () => {
+    const prisma = makeFakePrisma(
+      { id: 'room-1', propertyId: 'p1' },
+      { id: 'stay-1', folio: { id: 'folio-1', status: 'OPEN' } },
+    );
+    const service = new FoliosService(prisma, {} as any);
+
+    await service.chargeActiveStayByRoom('p1', 'room-1', {
+      description: 'Restaurant order', amount: 75,
+    });
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE',
+      'folio-1',
+    );
+    expect(prisma._tx.folioItem.create).toHaveBeenCalled();
   });
 
   it('refuses to charge a room belonging to a different property', async () => {
@@ -106,6 +130,18 @@ describe('computeBalance (section 15 — folio balance)', () => {
     };
     // Naive floating point would give 100.30000000000001
     expect(computeBalance(folio)).toBe(100.3);
+  });
+
+  it('excludes voided charges and credits from the balance', () => {
+    const folio = {
+      items: [
+        { type: 'ROOM_CHARGE', amount: 500, voidedAt: null },
+        { type: 'ROOM_CHARGE', amount: 300, voidedAt: new Date() },
+        { type: 'DISCOUNT', amount: 50, voidedAt: new Date() },
+      ],
+      payments: [],
+    };
+    expect(computeBalance(folio)).toBe(500);
   });
 
   it('ignores unknown/void-like item types that are neither charge nor credit', () => {

@@ -57,7 +57,12 @@ export class NightAuditService {
     // on businessDate". A stricter nightly-posting model would require
     // reworking the check-in flow, out of scope for this pass.
     const roomChargeItems = await this.prisma.folioItem.findMany({
-      where: { type: 'ROOM_CHARGE', createdAt: { gte: dayStart, lte: dayEnd } },
+      where: {
+        type: 'ROOM_CHARGE',
+        voidedAt: null,
+        createdAt: { gte: dayStart, lte: dayEnd },
+        folio: { propertyId },
+      },
     });
     const roomRevenue = roomChargeItems.reduce((sum: number, i: any) => sum + Number(i.amount), 0);
 

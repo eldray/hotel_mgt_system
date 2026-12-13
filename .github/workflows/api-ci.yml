@@ -1,0 +1,64 @@
+name: API CI
+
+on:
+  push:
+    branches:
+      - main
+      - "codex/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Report dependency vulnerabilities
+        continue-on-error: true
+        run: |
+          npm audit --json > /tmp/audit-all.json || true
+          npm audit --omit=dev --json > /tmp/audit-production.json || true
+          node -e "
+            const fs = require('fs');
+            for (const [label, file] of [['all dependencies', '/tmp/audit-all.json'], ['production dependencies', '/tmp/audit-production.json']]) {
+              if (!fs.existsSync(file)) continue;
+              const audit = JSON.parse(fs.readFileSync(file, 'utf8'));
+              console.log('\n' + label + ':', JSON.stringify(audit.metadata?.vulnerabilities ?? {}));
+              for (const v of Object.values(audit.vulnerabilities ?? {})) {
+                const titles = (v.via ?? []).filter(x => typeof x === 'object').map(x => x.title).join('; ');
+                console.log([v.severity, v.isDirect ? 'direct' : 'transitive', v.name, v.range, v.fixAvailable ? JSON.stringify(v.fixAvailable) : 'no automatic fix', titles].join('\t'));
+              }
+            }
+          "
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=apps/api
+        env:
+          DATABASE_URL: postgresql://staymaster:staymaster@localhost:5432/staymaster?schema=public
+
+      - name: Run API unit tests
+        run: npm test --workspace=apps/api -- --runInBand
+
+      - name: Build API
+        run: npm run build --workspace=apps/api
+        env:
+          DATABASE_URL: postgresql://staymaster:staymaster@localhost:5432/staymaster?schema=public

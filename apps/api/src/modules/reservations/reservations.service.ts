@@ -5,7 +5,9 @@ import { AvailabilityService } from './availability.service';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 
-const BLOCKED_CHECKIN_ROOM_STATUSES = ['OUT_OF_ORDER', 'OUT_OF_SERVICE', 'MAINTENANCE', 'OCCUPIED'];
+// Only rooms explicitly marked AVAILABLE may be checked in. DIRTY,
+// CLEANING, CLEAN, INSPECTED, RESERVED and maintenance states must not
+// be treated as ready for occupancy by omission.
 
 @Injectable()
 export class ReservationsService {
@@ -43,25 +45,73 @@ export class ReservationsService {
       }
     }
 
-    const reservation = await this.prisma.reservation.create({
-      data: {
+    const reservation = await this.prisma.$transaction(async (tx: any) => {
+      // Serialize inventory checks for this property/room type. A second
+      // request waits here, then sees the reservation created by the first.
+      await tx.$queryRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
         propertyId,
-        confirmationNumber: generateConfirmationNumber(),
-        guestId: dto.guestId,
+        dto.roomTypeId,
+      );
+
+      if (dto.roomId) {
+        const assignedRoom = await tx.room.findFirst({
+          where: { id: dto.roomId, propertyId, roomTypeId: dto.roomTypeId },
+        });
+        if (!assignedRoom) {
+          throw new NotFoundException('The selected room does not belong to this property and room type.');
+        }
+      }
+
+      const overlapWhere: any = {
+        propertyId,
         roomTypeId: dto.roomTypeId,
-        roomId: dto.roomId,
-        checkInDate: dto.checkInDate,
-        checkOutDate: dto.checkOutDate,
-        adults: dto.adults ?? 1,
-        children: dto.children ?? 0,
-        rate: dto.rate,
-        source: dto.source,
-        specialRequests: dto.specialRequests,
-        corporateAccountId: dto.corporateAccountId,
-        travelAgentId: dto.travelAgentId,
-        groupBookingId: dto.groupBookingId,
-        status: 'CONFIRMED',
-      },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        checkInDate: { lt: dto.checkOutDate },
+        checkOutDate: { gt: dto.checkInDate },
+      };
+      const [totalRooms, overlappingReservations, assignedRoomOverlaps] = await Promise.all([
+        tx.room.count({ where: { propertyId, roomTypeId: dto.roomTypeId } }),
+        tx.reservation.count({ where: overlapWhere }),
+        dto.roomId
+          ? tx.reservation.count({ where: { ...overlapWhere, roomId: dto.roomId } })
+          : Promise.resolve(0),
+      ]);
+      // Unassigned reservations also consume room-type inventory. A named
+      // room can be selected only if capacity remains and that exact room
+      // has no overlapping reservation already assigned to it.
+      const hasCapacity =
+        totalRooms > 0 &&
+        overlappingReservations < totalRooms &&
+        (!dto.roomId || assignedRoomOverlaps === 0);
+      if (!hasCapacity) {
+        throw new ConflictException(
+          dto.roomId
+            ? 'This room is no longer available for the selected dates.'
+            : 'No rooms of this type are available for the selected dates.',
+        );
+      }
+
+      return tx.reservation.create({
+        data: {
+          propertyId,
+          confirmationNumber: generateConfirmationNumber(),
+          guestId: dto.guestId,
+          roomTypeId: dto.roomTypeId,
+          roomId: dto.roomId,
+          checkInDate: dto.checkInDate,
+          checkOutDate: dto.checkOutDate,
+          adults: dto.adults ?? 1,
+          children: dto.children ?? 0,
+          rate: dto.rate,
+          source: dto.source,
+          specialRequests: dto.specialRequests,
+          corporateAccountId: dto.corporateAccountId,
+          travelAgentId: dto.travelAgentId,
+          groupBookingId: dto.groupBookingId,
+          status: 'CONFIRMED',
+        },
+      });
     });
 
     // Real integration, not a disconnected notifications module: every
@@ -102,9 +152,12 @@ export class ReservationsService {
     if (!room || room.propertyId !== propertyId) {
       throw new NotFoundException('Room not found.');
     }
-    if (BLOCKED_CHECKIN_ROOM_STATUSES.includes(room.status)) {
+    if (room.roomTypeId !== reservation.roomTypeId) {
+      throw new BadRequestException('The assigned room does not match the reservation room type.');
+    }
+    if (room.status !== 'AVAILABLE') {
       throw new BadRequestException(
-        `Room ${room.roomNumber} is ${room.status.toLowerCase().replace('_', ' ')} and cannot be checked into.`,
+        `Room ${room.roomNumber} is ${room.status.toLowerCase().replace('_', ' ')} and is not ready for check-in.`,
       );
     }
 
@@ -117,14 +170,23 @@ export class ReservationsService {
     const roomChargeTotal = Number(reservation.rate) * nights;
 
     return this.prisma.$transaction(async (tx: any) => {
-      // `tx: any` is only needed because `prisma generate` didn't run in
-      // this sandbox (see README) — remove the annotation once it has,
-      // and Prisma's own overload will infer the transaction client type.
-      await tx.reservation.update({
-        where: { id: reservationId },
+      // Conditional updates are the final concurrency guard: two check-ins
+      // cannot claim the same room or reservation at the same time.
+      const reservationClaim = await tx.reservation.updateMany({
+        where: { id: reservationId, propertyId, status: { in: ['PENDING', 'CONFIRMED'] } },
         data: { status: 'CHECKED_IN', roomId },
       });
-      await tx.room.update({ where: { id: roomId }, data: { status: 'OCCUPIED' } });
+      if (reservationClaim.count !== 1) {
+        throw new BadRequestException('This reservation has already been checked in or changed.');
+      }
+
+      const roomClaim = await tx.room.updateMany({
+        where: { id: roomId, propertyId, roomTypeId: reservation.roomTypeId, status: 'AVAILABLE' },
+        data: { status: 'OCCUPIED' },
+      });
+      if (roomClaim.count !== 1) {
+        throw new BadRequestException('This room is no longer available for check-in.');
+      }
 
       const stay = await tx.stay.create({ data: { reservationId, roomId } });
       const folio = await tx.folio.create({ data: { stayId: stay.id, propertyId } });

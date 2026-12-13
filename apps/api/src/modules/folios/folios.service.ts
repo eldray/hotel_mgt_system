@@ -38,39 +38,56 @@ export class FoliosService {
 
   async addItem(propertyId: string, stayId: string, dto: AddFolioItemDto) {
     const stay = await this.getFolioForStay(propertyId, stayId);
-    if (stay.folio!.status === 'CLOSED') {
-      throw new BadRequestException('Cannot add charges to a closed folio.');
-    }
-    return this.prisma.folioItem.create({
-      data: { folioId: stay.folio!.id, ...dto },
+    const folioId = stay.folio!.id;
+
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot add charges to a closed folio.');
+      }
+      return tx.folioItem.create({ data: { folioId, ...dto } });
     });
   }
 
   async recordPayment(propertyId: string, stayId: string, dto: RecordPaymentDto) {
     const stay = await this.getFolioForStay(propertyId, stayId);
-    if (stay.folio!.status === 'CLOSED') {
-      throw new BadRequestException('Cannot record a payment against a closed folio.');
-    }
+    const folioId = stay.folio!.id;
 
-    if (dto.cashierShiftId) {
-      const shift = await this.prisma.cashierShift.findUnique({ where: { id: dto.cashierShiftId } });
-      if (!shift || shift.propertyId !== propertyId) {
-        throw new NotFoundException('Cashier shift not found.');
+    return this.prisma.$transaction(async (tx: any) => {
+      // Lock the folio so a concurrent checkout cannot close it while a
+      // payment is being recorded. Lock the shift as well so a payment
+      // cannot slip into a shift after its closing reconciliation snapshot.
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot record a payment against a closed folio.');
       }
-      if (shift.status !== 'OPEN') {
-        throw new BadRequestException('Cannot record a payment against a closed cashier shift.');
-      }
-    }
 
-    return this.prisma.payment.create({
-      data: {
-        folioId: stay.folio!.id,
-        amount: dto.amount,
-        method: dto.method,
-        reference: dto.reference,
-        cashierShiftId: dto.cashierShiftId,
-        receiptNumber: generateReceiptNumber(),
-      },
+      if (dto.cashierShiftId) {
+        await tx.$queryRawUnsafe(
+          'SELECT id FROM "CashierShift" WHERE id = $1 FOR UPDATE',
+          dto.cashierShiftId,
+        );
+        const shift = await tx.cashierShift.findUnique({ where: { id: dto.cashierShiftId } });
+        if (!shift || shift.propertyId !== propertyId) {
+          throw new NotFoundException('Cashier shift not found.');
+        }
+        if (shift.status !== 'OPEN') {
+          throw new BadRequestException('Cannot record a payment against a closed cashier shift.');
+        }
+      }
+
+      return tx.payment.create({
+        data: {
+          folioId,
+          amount: dto.amount,
+          method: dto.method,
+          reference: dto.reference,
+          cashierShiftId: dto.cashierShiftId,
+          receiptNumber: generateReceiptNumber(),
+        },
+      });
     });
   }
 
@@ -97,18 +114,23 @@ export class FoliosService {
     if (!activeStay || !activeStay.folio) {
       throw new NotFoundException('No guest is currently checked into this room.');
     }
-    if (activeStay.folio.status === 'CLOSED') {
-      throw new BadRequestException('Cannot charge a closed folio.');
-    }
+    const folioId = activeStay.folio.id;
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({ where: { id: folioId } });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('Cannot charge a closed folio.');
+      }
 
-    return this.prisma.folioItem.create({
-      data: {
-        folioId: activeStay.folio.id,
-        type: 'SERVICE',
-        description: params.description,
-        amount: params.amount,
-        department: params.department,
-      },
+      return tx.folioItem.create({
+        data: {
+          folioId,
+          type: 'SERVICE',
+          description: params.description,
+          amount: params.amount,
+          department: params.department,
+        },
+      });
     });
   }
 
@@ -123,23 +145,35 @@ export class FoliosService {
     if (stay.actualDeparture) {
       throw new BadRequestException('This stay has already been checked out.');
     }
-    const folio = stay.folio!;
-    const balance = computeBalance(folio);
-    const amountPaid = folio.payments.reduce((sum: number, p: { amount: any }) => sum + Number(p.amount), 0);
+    const folioId = stay.folio!.id;
 
     return this.prisma.$transaction(async (tx: any) => {
-      // `tx: any` is only needed because `prisma generate` didn't run in
-      // this sandbox (see README) — remove the annotation once it has,
-      // and Prisma's own overload will infer the transaction client type.
-      await tx.folio.update({ where: { id: folio.id }, data: { status: 'CLOSED' } });
+      // Serialize checkout with payment posting. Payments take this same
+      // folio lock and re-read folio status before they are accepted.
+      await tx.$queryRawUnsafe('SELECT id FROM "Folio" WHERE id = $1 FOR UPDATE', folioId);
+      const currentFolio = await tx.folio.findUnique({
+        where: { id: folioId },
+        include: { items: true, payments: true },
+      });
+      if (!currentFolio || currentFolio.status === 'CLOSED') {
+        throw new BadRequestException('This folio has already been closed.');
+      }
+
+      const balance = computeBalance(currentFolio);
+      const amountPaid = currentFolio.payments.reduce(
+        (sum: number, p: { amount: any }) => sum + Number(p.amount),
+        0,
+      );
+
+      await tx.folio.update({ where: { id: folioId }, data: { status: 'CLOSED' } });
       await tx.stay.update({ where: { id: stayId }, data: { actualDeparture: new Date() } });
       await tx.room.update({ where: { id: stay.roomId }, data: { status: 'DIRTY' } });
       await tx.reservation.update({ where: { id: stay.reservationId }, data: { status: 'CHECKED_OUT' } });
 
       const invoice = await this.invoicing.createInvoiceFromFolio(tx, {
         propertyId,
-        folioId: folio.id,
-        items: folio.items,
+        folioId,
+        items: currentFolio.items,
         amountPaid,
       });
 
@@ -148,11 +182,12 @@ export class FoliosService {
   }
 }
 
-export function computeBalance(folio: { items: { type: string; amount: any }[]; payments: { amount: any }[] }): number {
-  const charges = folio.items
+export function computeBalance(folio: { items: { type: string; amount: any; voidedAt?: Date | null }[]; payments: { amount: any }[] }): number {
+  const activeItems = folio.items.filter((i) => !i.voidedAt);
+  const charges = activeItems
     .filter((i) => CHARGE_TYPES.includes(i.type))
     .reduce((sum, i) => sum + Number(i.amount), 0);
-  const credits = folio.items
+  const credits = activeItems
     .filter((i) => CREDIT_TYPES.includes(i.type))
     .reduce((sum, i) => sum + Number(i.amount), 0);
   const paid = folio.payments.reduce((sum, p) => sum + Number(p.amount), 0);

@@ -73,7 +73,7 @@ export class AuthController {
     if (rawToken) {
       await this.authService.revokeRefreshToken(rawToken);
     }
-    res.clearCookie(REFRESH_COOKIE);
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
     return { success: true };
   }
 }

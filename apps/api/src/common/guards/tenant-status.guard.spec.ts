@@ -29,6 +29,21 @@ describe('TenantStatusGuard (sections 54-55)', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 
+  it('fails closed when the authenticated user has no tenant', async () => {
+    const prisma = { user: { findUnique: jest.fn().mockResolvedValue({ tenantId: null }) } };
+    const { guard, context } = makeContext({ sub: 'u1', isSuperAdmin: false }, prisma);
+    await expect(guard.canActivate(context)).rejects.toThrow(/not associated with an active hotel tenant/i);
+  });
+
+  it('fails closed when the tenant record is missing', async () => {
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ tenantId: 'missing-tenant' }) },
+      tenant: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const { guard, context } = makeContext({ sub: 'u1', isSuperAdmin: false }, prisma);
+    await expect(guard.canActivate(context)).rejects.toThrow(/tenant.*could not be found/i);
+  });
+
   it('blocks a SUSPENDED tenant with the suspension reason in the error', async () => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ tenantId: 't1' }) },
