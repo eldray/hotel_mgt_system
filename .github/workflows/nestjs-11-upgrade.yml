@@ -23,8 +23,10 @@ jobs:
           node-version: 22.22.3
           cache: npm
 
-      - name: Regenerate lockfile
-        run: npm install --package-lock-only
+      - name: Regenerate lockfile from a clean dependency graph
+        run: |
+          rm -f package-lock.json
+          npm install --package-lock-only
 
       - name: Commit regenerated lockfile
         run: |
