@@ -1,5 +1,4 @@
-import { IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
-import { SubscriptionPlan } from '@prisma/client';
+import { IsEmail, IsString, MinLength } from 'class-validator';
 
 export class RegisterHotelDto {
   @IsString()
@@ -25,7 +24,4 @@ export class RegisterHotelDto {
   @MinLength(8)
   ownerPassword!: string;
 
-  @IsOptional()
-  @IsEnum(SubscriptionPlan)
-  plan?: SubscriptionPlan;
 }
