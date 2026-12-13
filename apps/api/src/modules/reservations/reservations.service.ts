@@ -69,15 +69,21 @@ export class ReservationsService {
         status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
         checkInDate: { lt: dto.checkOutDate },
         checkOutDate: { gt: dto.checkInDate },
-        ...(dto.roomId ? { roomId: dto.roomId } : {}),
       };
-      const [totalRooms, overlappingReservations] = await Promise.all([
+      const [totalRooms, overlappingReservations, assignedRoomOverlaps] = await Promise.all([
         tx.room.count({ where: { propertyId, roomTypeId: dto.roomTypeId } }),
         tx.reservation.count({ where: overlapWhere }),
+        dto.roomId
+          ? tx.reservation.count({ where: { ...overlapWhere, roomId: dto.roomId } })
+          : Promise.resolve(0),
       ]);
-      const hasCapacity = dto.roomId
-        ? overlappingReservations === 0
-        : totalRooms > 0 && overlappingReservations < totalRooms;
+      // Unassigned reservations also consume room-type inventory. A named
+      // room can be selected only if capacity remains and that exact room
+      // has no overlapping reservation already assigned to it.
+      const hasCapacity =
+        totalRooms > 0 &&
+        overlappingReservations < totalRooms &&
+        (!dto.roomId || assignedRoomOverlaps === 0);
       if (!hasCapacity) {
         throw new ConflictException(
           dto.roomId
