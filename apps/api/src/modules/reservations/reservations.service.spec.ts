@@ -3,7 +3,10 @@ import { ReservationsService } from './reservations.service';
 function makeFakePrisma(overlapCount = 0, roomCount = 2) {
   const tx = {
     $queryRawUnsafe: jest.fn().mockResolvedValue([]),
-    room: { count: jest.fn().mockResolvedValue(roomCount) },
+    room: {
+      count: jest.fn().mockResolvedValue(roomCount),
+      findFirst: jest.fn().mockResolvedValue({ id: 'room-1', propertyId: 'p1', roomTypeId: 'rt-1' }),
+    },
     reservation: {
       count: jest.fn().mockResolvedValue(overlapCount),
       create: jest.fn().mockResolvedValue({
@@ -66,6 +69,26 @@ describe('ReservationsService.create — real notification integration (section 
       'p1',
       'rt-1',
     );
+    expect(fakePrisma._tx.reservation.create).not.toHaveBeenCalled();
+    expect(fakeNotifications.notify).not.toHaveBeenCalled();
+  });
+
+  it('rejects a specifically assigned room outside the property or room type', async () => {
+    const fakeAvailability = { isSpecificRoomAvailable: jest.fn().mockResolvedValue(true) };
+    const fakeNotifications = { notify: jest.fn() };
+    const fakePrisma = makeFakePrisma();
+    fakePrisma._tx.room.findFirst.mockResolvedValue(null);
+    const service = new ReservationsService(fakePrisma, fakeAvailability as any, fakeNotifications as any);
+
+    await expect(service.create('p1', {
+      guestId: 'guest-1',
+      roomTypeId: 'rt-1',
+      roomId: 'room-from-another-property',
+      checkInDate: new Date('2026-10-01'),
+      checkOutDate: new Date('2026-10-03'),
+      rate: 300,
+    } as any)).rejects.toThrow(/does not belong to this property/i);
+
     expect(fakePrisma._tx.reservation.create).not.toHaveBeenCalled();
     expect(fakeNotifications.notify).not.toHaveBeenCalled();
   });
