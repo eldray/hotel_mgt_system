@@ -23,7 +23,7 @@ export class CashierShiftsController {
   // Cashiers may close their own shift; supervisors with cashier_shift.manage
   // may close another cashier's shift when operationally necessary.
   @Post(':id/close')
-  @RequirePermission(['cashier_shift.create', 'cashier_shift.manage'])
+  @RequirePermission(['cashier_shift.manage', 'cashier_shift.create'])
   async close(
     @Param('propertyId') propertyId: string,
     @Param('id') id: string,
