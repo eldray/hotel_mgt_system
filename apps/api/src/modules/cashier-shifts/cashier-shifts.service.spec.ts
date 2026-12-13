@@ -1,13 +1,21 @@
 import { CashierShiftsService } from './cashier-shifts.service';
 
 function makeFakePrisma(shift: any) {
+  const tx = {
+    $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+    cashierShift: {
+      findUnique: jest.fn().mockResolvedValue(shift),
+      update: jest.fn().mockImplementation(({ data }: any) => ({ ...shift, ...data })),
+    },
+  };
   return {
     cashierShift: {
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(shift),
       create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'new-shift', status: 'OPEN', ...data })),
-      update: jest.fn().mockImplementation(({ data }: any) => ({ ...shift, ...data })),
     },
+    $transaction: jest.fn((work: any) => work(tx)),
+    _tx: tx,
   } as any;
 }
 
