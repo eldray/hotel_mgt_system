@@ -51,15 +51,7 @@ function perm(module: string, actions: string[]) {
 
 // Default role → permission-code list, matching section 3 of the spec.
 const DEFAULT_ROLES: Record<string, string[]> = {
-  'Hotel Owner': [
-    'settings.view', 'settings.edit',
-    'financial_reports.view', 'financial_reports.export',
-    'users.view', 'users.create', 'users.edit',
-    'rooms.view', 'reservations.view',
-    'expenses.view', 'expenses.approve',
-    'inventory.view', 'purchases.approve',
-    'night_audit.view', 'night_audit.manage',
-  ],
+  'Hotel Owner': PERMISSIONS.map((p) => p.code).filter((c) => !c.startsWith('tenants.')),
   'General Manager': Object.keys(Object.fromEntries(PERMISSIONS.map((p) => [p.code, true])))
     .filter((code) => !code.startsWith('tenants.')), // full operational access, no platform config
   'Front Desk Manager': [
@@ -111,9 +103,9 @@ const DEFAULT_ROLES: Record<string, string[]> = {
     'purchases.view', 'purchases.create',
   ],
   'Restaurant/POS Manager': [
-    'pos.view', 'pos.create', 'pos.manage', 'restaurant.view', 'restaurant.manage',
+    'rooms.view', 'pos.view', 'pos.create', 'pos.manage', 'restaurant.view', 'restaurant.manage',
   ],
-  Cashier: ['pos.view', 'pos.create', 'payments.view', 'payments.create', 'cashier_shift.view', 'cashier_shift.create'],
+  Cashier: ['rooms.view', 'pos.view', 'pos.create', 'payments.view', 'payments.create', 'cashier_shift.view', 'cashier_shift.create'],
   'Maintenance Officer': ['maintenance.view', 'maintenance.create', 'maintenance.edit'],
 };
 

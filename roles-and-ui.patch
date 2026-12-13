@@ -1,0 +1,493 @@
+diff --git a/apps/api/prisma/seed.ts b/apps/api/prisma/seed.ts
+index 00d5294..c4f094f 100644
+--- a/apps/api/prisma/seed.ts
++++ b/apps/api/prisma/seed.ts
+@@ -51,15 +51,7 @@ function perm(module: string, actions: string[]) {
+ 
+ // Default role → permission-code list, matching section 3 of the spec.
+ const DEFAULT_ROLES: Record<string, string[]> = {
+-  'Hotel Owner': [
+-    'settings.view', 'settings.edit',
+-    'financial_reports.view', 'financial_reports.export',
+-    'users.view', 'users.create', 'users.edit',
+-    'rooms.view', 'reservations.view',
+-    'expenses.view', 'expenses.approve',
+-    'inventory.view', 'purchases.approve',
+-    'night_audit.view', 'night_audit.manage',
+-  ],
++  'Hotel Owner': PERMISSIONS.map((p) => p.code).filter((c) => !c.startsWith('tenants.')),
+   'General Manager': Object.keys(Object.fromEntries(PERMISSIONS.map((p) => [p.code, true])))
+     .filter((code) => !code.startsWith('tenants.')), // full operational access, no platform config
+   'Front Desk Manager': [
+@@ -111,9 +103,9 @@ const DEFAULT_ROLES: Record<string, string[]> = {
+     'purchases.view', 'purchases.create',
+   ],
+   'Restaurant/POS Manager': [
+-    'pos.view', 'pos.create', 'pos.manage', 'restaurant.view', 'restaurant.manage',
++    'rooms.view', 'pos.view', 'pos.create', 'pos.manage', 'restaurant.view', 'restaurant.manage',
+   ],
+-  Cashier: ['pos.view', 'pos.create', 'payments.view', 'payments.create', 'cashier_shift.view', 'cashier_shift.create'],
++  Cashier: ['rooms.view', 'pos.view', 'pos.create', 'payments.view', 'payments.create', 'cashier_shift.view', 'cashier_shift.create'],
+   'Maintenance Officer': ['maintenance.view', 'maintenance.create', 'maintenance.edit'],
+ };
+ 
+diff --git a/apps/api/src/modules/properties/properties.controller.ts b/apps/api/src/modules/properties/properties.controller.ts
+index 47e9d81..79c4255 100644
+--- a/apps/api/src/modules/properties/properties.controller.ts
++++ b/apps/api/src/modules/properties/properties.controller.ts
+@@ -22,6 +22,24 @@ export class PropertiesController {
+     });
+   }
+ 
++  // The caller's role and permission codes, used by the web app to show only allowed pages.
++  @Get(':id/permissions')
++  async permissions(@Param('id') id: string, @Req() req: any) {
++    if (req.user?.isSuperAdmin) {
++      const all = await this.prisma.permission.findMany();
++      return { role: 'Super Admin', permissions: all.map((p: { code: string }) => p.code) };
++    }
++    const link = await this.prisma.userProperty.findUnique({
++      where: { userId_propertyId: { userId: req.user.sub, propertyId: id } },
++      include: { role: { include: { permissions: { include: { permission: true } } } } },
++    });
++    if (!link) throw new ForbiddenException('You do not have access to this property.');
++    return {
++      role: link.role.name,
++      permissions: link.role.permissions.map((rp: { permission: { code: string } }) => rp.permission.code),
++    };
++  }
++
+   @Get(':id')
+   async get(@Param('id') id: string, @Req() req: any) {
+     await this.assertAccess(req, id);
+diff --git a/apps/web/src/components/DataTable.tsx b/apps/web/src/components/DataTable.tsx
+index 44ce159..3d861b4 100644
+--- a/apps/web/src/components/DataTable.tsx
++++ b/apps/web/src/components/DataTable.tsx
+@@ -10,9 +10,9 @@ export function PageHeader({
+   action?: ReactNode;
+ }) {
+   return (
+-    <div className="flex items-start justify-between mb-6">
++    <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
+       <div>
+-        <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
++        <h1 className="text-2xl font-bold">{title}</h1>
+         {description && <p className="text-sm text-slate-500 mt-0.5">{description}</p>}
+       </div>
+       {action}
+@@ -45,16 +45,16 @@ export function DataTable<T>({
+     return <div className="text-sm text-slate-500 py-8 text-center">Loading…</div>;
+   }
+   if (!rows || rows.length === 0) {
+-    return <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-slate-200 rounded-lg">{emptyMessage}</div>;
++    return <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-slate-200 rounded-xl">{emptyMessage}</div>;
+   }
+ 
+   return (
+-    <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
++    <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+       <table className="min-w-full text-sm">
+         <thead>
+           <tr className="border-b border-slate-200 bg-slate-50">
+             {columns.map((col) => (
+-              <th key={col.header} className="text-left font-medium text-slate-500 px-4 py-2.5 whitespace-nowrap">
++              <th key={col.header} className="text-left font-medium text-slate-500 px-4 py-3 whitespace-nowrap">
+                 {col.header}
+               </th>
+             ))}
+@@ -68,7 +68,7 @@ export function DataTable<T>({
+               onClick={() => onRowClick?.(row)}
+             >
+               {columns.map((col) => (
+-                <td key={col.header} className={`px-4 py-2.5 whitespace-nowrap ${col.className ?? ''}`}>
++                <td key={col.header} className={`px-4 py-3 whitespace-nowrap ${col.className ?? ''}`}>
+                   {col.render(row)}
+                 </td>
+               ))}
+diff --git a/apps/web/src/components/Form.tsx b/apps/web/src/components/Form.tsx
+index 14abbca..52353af 100644
+--- a/apps/web/src/components/Form.tsx
++++ b/apps/web/src/components/Form.tsx
+@@ -12,7 +12,7 @@ export function Button({
+   };
+   return (
+     <button
+-      className={`rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed ${styles[variant]} ${className}`}
++      className={`rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${styles[variant]} ${className}`}
+       {...props}
+     />
+   );
+@@ -28,7 +28,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
+ }
+ 
+ const inputBase =
+-  'w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand disabled:bg-slate-50';
++  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand disabled:bg-slate-50';
+ 
+ export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+   return <input className={inputBase} {...props} />;
+diff --git a/apps/web/src/features/dashboard/DashboardPage.tsx b/apps/web/src/features/dashboard/DashboardPage.tsx
+index aceb830..4940702 100644
+--- a/apps/web/src/features/dashboard/DashboardPage.tsx
++++ b/apps/web/src/features/dashboard/DashboardPage.tsx
+@@ -1,35 +1,65 @@
++import { Link } from 'react-router-dom';
++import { useQuery } from '@tanstack/react-query';
++import { api } from '../../services/api';
+ import { useAuth } from '../../hooks/useAuth';
++import { usePermissions } from '../../hooks/usePermissions';
+ 
+-const CARDS = [
+-  'Total rooms',
+-  'Occupied rooms',
+-  "Today's arrivals",
+-  "Today's departures",
+-  'Occupancy %',
+-  'Room revenue',
+-];
++interface Room { id: string; roomNumber: string; status: string; guestName: string | null; checkOutDate: string | null }
+ 
+ export function DashboardPage() {
+   const { activeProperty } = useAuth();
++  const { can } = usePermissions();
++  const { data: rooms = [], isError } = useQuery({
++    queryKey: ['room-map', activeProperty?.id],
++    queryFn: async () => (await api.get<Room[]>(`/properties/${activeProperty!.id}/rooms/map`)).data,
++    enabled: !!activeProperty && can('rooms.view'),
++  });
+ 
+-  return (
+-    <div>
+-      <h1 className="text-lg font-semibold text-slate-900 mb-1">
+-        {activeProperty ? activeProperty.name : 'Dashboard'}
+-      </h1>
+-      <p className="text-sm text-slate-500 mb-6">
+-        Live occupancy, revenue, and front-desk metrics will populate these cards once
+-        Rooms and Reservations (Phase 2) are in place.
+-      </p>
++  const count = (...s: string[]) => rooms.filter((r) => s.includes(r.status)).length;
++  const today = new Date().toISOString().slice(0, 10);
++  const due = rooms.filter((r) => r.status === 'OCCUPIED' && r.checkOutDate && r.checkOutDate.slice(0, 10) <= today);
++  const stats = [
++    ['Occupancy', rooms.length ? `${Math.round((count('OCCUPIED') / rooms.length) * 100)}%` : '0%'],
++    ['Occupied', count('OCCUPIED')],
++    ['Ready to sell', count('AVAILABLE')],
++    ['Need cleaning', count('DIRTY', 'CLEANING')],
++  ];
++  const actions = [
++    ['/reservations', 'reservations.create', 'New reservation'],
++    ['/rooms', 'rooms.view', 'Open room map'],
++    ['/housekeeping', 'housekeeping.view', 'Housekeeping tasks'],
++    ['/pos', 'pos.create', 'Take an order'],
++    ['/rooms/admin', 'rooms.manage', 'Set up rooms'],
++  ].filter(([, perm]) => can(perm));
+ 
+-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+-        {CARDS.map((label) => (
+-          <div key={label} className="bg-white border border-slate-200 rounded-lg p-4">
+-            <div className="text-xs font-medium text-slate-500 mb-2">{label}</div>
+-            <div className="text-2xl font-semibold text-slate-300">—</div>
+-          </div>
++  return (
++    <div className="max-w-5xl">
++      <h1 className="text-2xl font-bold mb-4">{activeProperty?.name ?? 'Dashboard'}</h1>
++      <div className="flex flex-wrap gap-2 mb-6">
++        {actions.map(([to, , label]) => (
++          <Link key={to} to={to} className="rounded-lg bg-brand hover:bg-brand-dark text-white px-4 py-2 text-sm font-medium">{label}</Link>
+         ))}
+       </div>
++      {isError && <p className="text-red-700 mb-4">Room figures couldn’t load. Refresh to try again.</p>}
++      {can('rooms.view') && !isError && (
++        <>
++          <dl className="grid grid-cols-2 md:grid-cols-4 bg-white rounded-xl border border-slate-200 mb-6">
++            {stats.map(([label, value]) => (
++              <div key={label} className="p-5">
++                <dt className="text-sm text-slate-500">{label}</dt>
++                <dd className="text-3xl font-bold mt-1">{value}</dd>
++              </div>
++            ))}
++          </dl>
++          <h2 className="font-semibold mb-2">Due to check out</h2>
++          <ul className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
++            {due.map((r) => (
++              <li key={r.id} className="px-4 py-3 flex justify-between"><span>Room {r.roomNumber}</span><span>{r.guestName}</span></li>
++            ))}
++            {!due.length && <li className="px-4 py-3 text-slate-500">No check-outs due.</li>}
++          </ul>
++        </>
++      )}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/hooks/usePermissions.ts b/apps/web/src/hooks/usePermissions.ts
+new file mode 100644
+index 0000000..c53b83c
+--- /dev/null
++++ b/apps/web/src/hooks/usePermissions.ts
+@@ -0,0 +1,16 @@
++import { useQuery } from '@tanstack/react-query';
++import { api } from '../services/api';
++import { useAuth } from './useAuth';
++
++export function usePermissions() {
++  const { user, activeProperty } = useAuth();
++  const { data, isLoading } = useQuery({
++    queryKey: ['permissions', user?.id, activeProperty?.id],
++    queryFn: async () =>
++      (await api.get<{ role: string; permissions: string[] }>(`/properties/${activeProperty!.id}/permissions`)).data,
++    enabled: !!user && !!activeProperty,
++  });
++  // UI convenience only: the API's PermissionsGuard remains the real check.
++  const can = (perm?: string) => !perm || !!user?.isSuperAdmin || !!data?.permissions.includes(perm);
++  return { role: data?.role ?? (user?.isSuperAdmin ? 'Super Admin' : ''), can, isLoading };
++}
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index 8a14316..567dcbe 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -1,3 +1,4 @@
++@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap');
+ @tailwind base;
+ @tailwind components;
+ @tailwind utilities;
+@@ -5,3 +6,14 @@
+ html, body, #root {
+   height: 100%;
+ }
++
++body {
++  font-family: Figtree, system-ui, sans-serif;
++  background: #f3f6f5;
++  color: #172b27;
++}
++
++:focus-visible {
++  outline: 2px solid #0f766e;
++  outline-offset: 2px;
++}
+diff --git a/apps/web/src/layouts/AppLayout.tsx b/apps/web/src/layouts/AppLayout.tsx
+index b2a7e5d..9b6e06c 100644
+--- a/apps/web/src/layouts/AppLayout.tsx
++++ b/apps/web/src/layouts/AppLayout.tsx
+@@ -1,135 +1,134 @@
+-import { NavLink, Outlet, Navigate } from 'react-router-dom';
++import { useState } from 'react';
++import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
++import { usePermissions } from '../hooks/usePermissions';
+ import { useAuth } from '../hooks/useAuth';
+ import { NotificationBell } from '../components/NotificationBell';
+ 
+-const NAV_GROUPS: { label: string; items: { to: string; label: string }[] }[] = [
++const NAV_GROUPS: { label: string; items: { to: string; perm?: string; label: string }[] }[] = [
+   {
+     label: 'Front Desk',
+     items: [
+       { to: '/dashboard', label: 'Dashboard' },
+-      { to: '/rooms', label: 'Room Map' },
+-      { to: '/reservations', label: 'Reservations' },
+-      { to: '/guests', label: 'Guests' },
++      { to: '/rooms', perm: 'rooms.view', label: 'Room Map' },
++      { to: '/reservations', perm: 'reservations.view', label: 'Reservations' },
++      { to: '/guests', perm: 'guests.view', label: 'Guests' },
+     ],
+   },
+   {
+     label: 'Property Setup',
+     items: [
+-      { to: '/rooms/admin', label: 'Rooms' },
+-      { to: '/room-types', label: 'Room Types' },
++      { to: '/rooms/admin', perm: 'rooms.manage', label: 'Rooms' },
++      { to: '/room-types', perm: 'rooms.manage', label: 'Room Types' },
+     ],
+   },
+   {
+     label: 'Finance',
+     items: [
+-      { to: '/invoices', label: 'Invoices' },
+-      { to: '/cashier-shifts', label: 'Cashier Shifts' },
+-      { to: '/expenses', label: 'Expenses' },
+-      { to: '/reports', label: 'Reports' },
+-      { to: '/night-audit', label: 'Night Audit' },
++      { to: '/invoices', perm: 'invoices.view', label: 'Invoices' },
++      { to: '/cashier-shifts', perm: 'cashier_shift.view', label: 'Cashier Shifts' },
++      { to: '/expenses', perm: 'expenses.view', label: 'Expenses' },
++      { to: '/reports', perm: 'financial_reports.view', label: 'Reports' },
++      { to: '/night-audit', perm: 'night_audit.view', label: 'Night Audit' },
+     ],
+   },
+   {
+     label: 'Operations',
+     items: [
+-      { to: '/housekeeping', label: 'Housekeeping' },
+-      { to: '/maintenance', label: 'Maintenance' },
+-      { to: '/inventory', label: 'Inventory' },
+-      { to: '/suppliers', label: 'Suppliers' },
+-      { to: '/purchasing', label: 'Purchase Orders' },
++      { to: '/housekeeping', perm: 'housekeeping.view', label: 'Housekeeping' },
++      { to: '/maintenance', perm: 'maintenance.view', label: 'Maintenance' },
++      { to: '/inventory', perm: 'inventory.view', label: 'Inventory' },
++      { to: '/suppliers', perm: 'suppliers.view', label: 'Suppliers' },
++      { to: '/purchasing', perm: 'purchases.view', label: 'Purchase Orders' },
+     ],
+   },
+   {
+     label: 'Hospitality',
+     items: [
+-      { to: '/pos', label: 'Restaurant & Bar' },
+-      { to: '/laundry', label: 'Laundry' },
+-      { to: '/services', label: 'Other Services' },
++      { to: '/pos', perm: 'pos.view', label: 'Restaurant & Bar' },
++      { to: '/laundry', perm: 'housekeeping.view', label: 'Laundry' },
++      { to: '/services', perm: 'reservations.view', label: 'Other Services' },
+     ],
+   },
+   {
+     label: 'Sales & Guests',
+     items: [
+-      { to: '/sales-partners', label: 'Sales & Partners' },
+-      { to: '/guest-relations', label: 'Guest Relations' },
++      { to: '/sales-partners', perm: 'corporate.view', label: 'Sales & Partners' },
++      { to: '/guest-relations', perm: 'complaints.view', label: 'Guest Relations' },
+     ],
+   },
+ ];
+ 
+ export function AppLayout() {
+   const { user, properties, activeProperty, setActiveProperty, logout, loading } = useAuth();
++  const { role, can, isLoading } = usePermissions();
++  const { pathname } = useLocation();
++  const [open, setOpen] = useState(false);
+ 
+-  if (loading) return <div className="p-8 text-slate-500 text-sm">Loading…</div>;
++  if (loading) return <div className="p-8 text-slate-500">Loading…</div>;
+   if (!user) return <Navigate to="/login" replace />;
+ 
+-  return (
+-    <div className="min-h-screen flex bg-slate-50">
+-      <aside className="w-60 bg-white border-r border-slate-200 flex flex-col overflow-y-auto">
+-        <div className="px-4 py-4 border-b border-slate-200">
+-          <span className="font-semibold text-slate-900">StayMaster</span>
+-        </div>
++  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.perm)) })).filter((g) => g.items.length);
++  const current = pathname.startsWith('/stays/')
++    ? { perm: 'invoices.view' }
++    : NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === pathname);
+ 
++  return (
++    <div className="h-full flex">
++      {open && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} />}
++      <aside className={`fixed md:static inset-y-0 left-0 z-40 w-60 bg-pine text-white flex-col overflow-y-auto ${open ? 'flex' : 'hidden md:flex'}`}>
++        <div className="px-5 py-4 text-lg font-bold">StayMaster</div>
+         {properties.length > 0 && (
+-          <div className="px-4 py-3 border-b border-slate-200">
+-            <label className="block text-xs font-medium text-slate-500 mb-1">Property</label>
++          <div className="px-3">
+             <select
+-              className="w-full text-sm rounded-md border border-slate-300 px-2 py-1.5"
++              aria-label="Property"
++              className="w-full rounded-lg bg-white/10 px-3 py-2 text-sm [&>option]:text-slate-900"
+               value={activeProperty?.id}
+               onChange={(e) => {
+                 const p = properties.find((p) => p.id === e.target.value);
+                 if (p) setActiveProperty(p);
+               }}
+             >
+-              {properties.map((p) => (
+-                <option key={p.id} value={p.id}>
+-                  {p.name}
+-                </option>
+-              ))}
++              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+             </select>
+           </div>
+         )}
+-
+-        <nav className="flex-1 px-2 py-3">
+-          {NAV_GROUPS.map((group) => (
+-            <div key={group.label} className="mb-4">
+-              <div className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+-                {group.label}
+-              </div>
+-              <div className="space-y-0.5">
+-                {group.items.map((item) => (
+-                  <NavLink
+-                    key={item.to}
+-                    to={item.to}
+-                    className={({ isActive }) =>
+-                      `block rounded-md px-3 py-1.5 text-sm font-medium ${
+-                        isActive ? 'bg-brand/10 text-brand' : 'text-slate-600 hover:bg-slate-100'
+-                      }`
+-                    }
+-                  >
+-                    {item.label}
+-                  </NavLink>
+-                ))}
+-              </div>
++        <nav className="flex-1 px-3 py-4">
++          {groups.map((group) => (
++            <div key={group.label} className="mb-5">
++              <div className="px-3 mb-1 text-xs text-white/50">{group.label}</div>
++              {group.items.map((item) => (
++                <NavLink
++                  key={item.to}
++                  to={item.to}
++                  end
++                  onClick={() => setOpen(false)}
++                  className={({ isActive }) =>
++                    `block rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-white text-pine font-semibold' : 'text-white/80 hover:bg-white/10'}`
++                  }
++                >
++                  {item.label}
++                </NavLink>
++              ))}
+             </div>
+           ))}
+         </nav>
+-
+-        <div className="px-4 py-3 border-t border-slate-200 text-sm">
+-          <div className="text-slate-700 font-medium">
+-            {user.firstName} {user.lastName}
+-          </div>
+-          <button onClick={() => logout()} className="text-slate-400 hover:text-slate-600 text-xs mt-1">
+-            Sign out
+-          </button>
+-        </div>
+       </aside>
+-
+-      <div className="flex-1 flex flex-col">
+-        <header className="h-14 bg-white border-b border-slate-200 flex items-center justify-end px-6">
+-          <NotificationBell />
++      <div className="flex-1 min-w-0 flex flex-col">
++        <header className="h-14 shrink-0 bg-white border-b border-slate-200 flex items-center gap-3 px-4 md:px-6">
++          <button className="md:hidden text-sm font-medium" onClick={() => setOpen(true)}>Menu</button>
++          <div className="ml-auto flex items-center gap-4 text-sm">
++            <NotificationBell />
++            <div className="text-right leading-tight">
++              <div className="font-medium">{user.firstName} {user.lastName}</div>
++              <div className="text-xs text-slate-500">{role}</div>
++            </div>
++            <button onClick={() => logout()} className="text-slate-500 hover:text-slate-900">Sign out</button>
++          </div>
+         </header>
+-        <main className="flex-1 p-6 overflow-y-auto">
+-          <Outlet />
++        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
++          {isLoading ? <p className="text-slate-500">Loading…</p>
++            : can(current?.perm) ? <Outlet />
++            : <p className="text-slate-600">Your role{role ? ` (${role})` : ''} doesn’t include this page. Ask a manager for access.</p>}
+         </main>
+       </div>
+     </div>
+diff --git a/apps/web/tailwind.config.js b/apps/web/tailwind.config.js
+index f2cae7d..b2c79ec 100644
+--- a/apps/web/tailwind.config.js
++++ b/apps/web/tailwind.config.js
+@@ -4,6 +4,7 @@ export default {
+   theme: {
+     extend: {
+       colors: {
++        pine: '#12342f',
+         // Overridden per-property at runtime from Property.brandColors (section 1)
+         brand: {
+           DEFAULT: '#0f766e',

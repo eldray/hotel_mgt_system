@@ -10,9 +10,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between mb-6">
+    <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
+        <h1 className="text-2xl font-bold">{title}</h1>
         {description && <p className="text-sm text-slate-500 mt-0.5">{description}</p>}
       </div>
       {action}
@@ -45,16 +45,16 @@ export function DataTable<T>({
     return <div className="text-sm text-slate-500 py-8 text-center">Loading…</div>;
   }
   if (!rows || rows.length === 0) {
-    return <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-slate-200 rounded-lg">{emptyMessage}</div>;
+    return <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-slate-200 rounded-xl">{emptyMessage}</div>;
   }
 
   return (
-    <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+    <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50">
             {columns.map((col) => (
-              <th key={col.header} className="text-left font-medium text-slate-500 px-4 py-2.5 whitespace-nowrap">
+              <th key={col.header} className="text-left font-medium text-slate-500 px-4 py-3 whitespace-nowrap">
                 {col.header}
               </th>
             ))}
@@ -68,7 +68,7 @@ export function DataTable<T>({
               onClick={() => onRowClick?.(row)}
             >
               {columns.map((col) => (
-                <td key={col.header} className={`px-4 py-2.5 whitespace-nowrap ${col.className ?? ''}`}>
+                <td key={col.header} className={`px-4 py-3 whitespace-nowrap ${col.className ?? ''}`}>
                   {col.render(row)}
                 </td>
               ))}

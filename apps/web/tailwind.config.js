@@ -4,6 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
+        pine: '#12342f',
         // Overridden per-property at runtime from Property.brandColors (section 1)
         brand: {
           DEFAULT: '#0f766e',

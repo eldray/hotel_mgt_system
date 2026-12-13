@@ -22,6 +22,24 @@ export class PropertiesController {
     });
   }
 
+  // The caller's role and permission codes, used by the web app to show only allowed pages.
+  @Get(':id/permissions')
+  async permissions(@Param('id') id: string, @Req() req: any) {
+    if (req.user?.isSuperAdmin) {
+      const all = await this.prisma.permission.findMany();
+      return { role: 'Super Admin', permissions: all.map((p: { code: string }) => p.code) };
+    }
+    const link = await this.prisma.userProperty.findUnique({
+      where: { userId_propertyId: { userId: req.user.sub, propertyId: id } },
+      include: { role: { include: { permissions: { include: { permission: true } } } } },
+    });
+    if (!link) throw new ForbiddenException('You do not have access to this property.');
+    return {
+      role: link.role.name,
+      permissions: link.role.permissions.map((rp: { permission: { code: string } }) => rp.permission.code),
+    };
+  }
+
   @Get(':id')
   async get(@Param('id') id: string, @Req() req: any) {
     await this.assertAccess(req, id);
