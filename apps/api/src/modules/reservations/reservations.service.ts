@@ -6,8 +6,8 @@ import { CreateReservationDto } from './dto/create-reservation.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // Only rooms explicitly marked AVAILABLE may be checked in. DIRTY,
- // CLEANING, CLEAN, INSPECTED, RESERVED and maintenance states must not
- // be treated as ready for occupancy by omission.
+// CLEANING, CLEAN, INSPECTED, RESERVED and maintenance states must not
+// be treated as ready for occupancy by omission.
 
 @Injectable()
 export class ReservationsService {
