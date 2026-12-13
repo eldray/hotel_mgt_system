@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../../config/prisma.service';
@@ -33,7 +33,7 @@ export class AuthService {
 
     const accessToken = this.jwt.sign(payload, {
       secret: process.env.JWT_ACCESS_SECRET,
-      expiresIn: process.env.JWT_ACCESS_TTL || '15m',
+      expiresIn: (process.env.JWT_ACCESS_TTL || '15m') as JwtSignOptions['expiresIn'],
     });
 
     const refreshTokenRaw = randomBytes(48).toString('hex');
