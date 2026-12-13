@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dev-tooling-security-upgrade
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -31,6 +35,8 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(deps): refresh lockfile for tooling security updates"
+            git fetch origin codex/dev-tooling-security-upgrade
+            git rebase origin/codex/dev-tooling-security-upgrade
             git push origin HEAD:codex/dev-tooling-security-upgrade
           fi
 
