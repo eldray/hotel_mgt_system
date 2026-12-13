@@ -4,7 +4,9 @@ function makeFakePrisma(shift: any) {
   const tx = {
     $queryRawUnsafe: jest.fn().mockResolvedValue([]),
     cashierShift: {
+      findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(shift),
+      create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'new-shift', status: 'OPEN', ...data })),
       update: jest.fn().mockImplementation(({ data }: any) => ({ ...shift, ...data })),
     },
   };
@@ -18,6 +20,35 @@ function makeFakePrisma(shift: any) {
     _tx: tx,
   } as any;
 }
+
+describe('CashierShiftsService.open concurrency safeguards', () => {
+  it('takes a cashier/property advisory lock before checking for an existing open shift', async () => {
+    const prisma = makeFakePrisma(null);
+    const service = new CashierShiftsService(prisma);
+
+    await service.open('property-1', 'cashier-1', 100);
+
+    expect(prisma._tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+      'property-1',
+      'cashier-1',
+    );
+    expect(prisma._tx.cashierShift.findFirst).toHaveBeenCalledWith({
+      where: { propertyId: 'property-1', cashierUserId: 'cashier-1', status: 'OPEN' },
+    });
+    expect(prisma._tx.cashierShift.create).toHaveBeenCalled();
+  });
+
+  it('does not create a second open shift for the same cashier and property', async () => {
+    const prisma = makeFakePrisma(null);
+    prisma._tx.cashierShift.findFirst.mockResolvedValue({ id: 'existing-shift' });
+    const service = new CashierShiftsService(prisma);
+
+    await expect(service.open('property-1', 'cashier-1', 100))
+      .rejects.toThrow(/already have an open cashier shift/i);
+    expect(prisma._tx.cashierShift.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('CashierShiftsService.close (sections 28-29 — cash reconciliation)', () => {
   it('computes expected cash as opening balance + CASH payments only (not card/momo)', async () => {
