@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../config/prisma.service';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { UpsertSettingDto } from './dto/upsert-setting.dto';
@@ -21,10 +22,12 @@ export class SettingsController {
   @Put()
   @RequirePermission('settings.edit')
   async upsert(@Param('propertyId') propertyId: string, @Body() dto: UpsertSettingDto) {
+    const value = dto.value as Prisma.InputJsonValue;
+
     return this.prisma.setting.upsert({
       where: { propertyId_category_key: { propertyId, category: dto.category, key: dto.key } },
-      update: { value: dto.value },
-      create: { propertyId, category: dto.category, key: dto.key, value: dto.value },
+      update: { value },
+      create: { propertyId, category: dto.category, key: dto.key, value },
     });
   }
 }
