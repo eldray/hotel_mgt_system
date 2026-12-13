@@ -29,8 +29,23 @@ jobs:
         run: |
           npm audit fix || echo "Some advisories require reviewed dependency upgrades; continuing with validation."
 
-      - name: Refresh lockfile
-        run: npm install --package-lock-only
+      - name: Regenerate lockfile with scoped security overrides
+        run: |
+          rm -f package-lock.json
+          npm install --package-lock-only --no-audit --ignore-scripts
+          node - <<'NODE'
+          const lock = require('./package-lock.json');
+          const cli = lock.packages['apps/api/node_modules/@nestjs/cli'];
+          const minimatch = lock.packages['apps/api/node_modules/minimatch'];
+          if (cli?.dependencies?.minimatch !== '11.0.13' || minimatch?.version !== '11.0.13') {
+            console.error('Expected Nest CLI minimatch override 11.0.13; got', {
+              required: cli?.dependencies?.minimatch,
+              installed: minimatch?.version
+            });
+            process.exit(1);
+          }
+          console.log('Verified Nest CLI uses patched minimatch', minimatch.version);
+          NODE
 
       - name: Commit lockfile updates
         run: |
