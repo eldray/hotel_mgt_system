@@ -74,8 +74,8 @@ jobs:
           for (const [label, file] of [['all dependencies', '/tmp/audit-all.json'], ['production dependencies', '/tmp/audit-production.json']]) {
             const audit = JSON.parse(fs.readFileSync(file, 'utf8'));
             console.log(label + ':', JSON.stringify(audit.metadata?.vulnerabilities ?? {}));
-            for (const v of Object.values(audit.vulnerabilities ?? {})) {
-              console.log([v.severity, v.isDirect ? 'direct' : 'transitive', v.name, v.range, JSON.stringify(v.fixAvailable ?? null)].join('\t'));
+            for (const [name, v] of Object.entries(audit.vulnerabilities ?? {})) {
+              console.log(JSON.stringify({ name, severity: v.severity, direct: v.isDirect, range: v.range, via: v.via, effects: v.effects, fixAvailable: v.fixAvailable ?? null }));
             }
           }
           NODE
